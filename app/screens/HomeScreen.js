@@ -68,7 +68,7 @@ export default function HomeScreen({ navigation, currentUser }) {
       <View style={styles.header}>
         <View>
           <Text style={styles.greet}>{greet()}, Farmer 🌾</Text>
-          <Text style={styles.appName}>PFUMA/INGCEBO</Text>
+          <Text style={styles.appName}>PFUMA/INOTHO</Text>
           <Text style={styles.tagline}>Zimbabwe's Livestock Intelligence Platform</Text>
         </View>
         <Image source={pfumaMark} style={styles.logoBox} />

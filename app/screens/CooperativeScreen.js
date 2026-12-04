@@ -191,7 +191,7 @@ function CooperativeHome({ currentUser, coop, onChanged }) {
       { text: 'Leave', style: 'destructive', onPress: async () => {
         setBusy(true);
         try { await authFetch(currentUser, `/cooperatives/${coop.id}/leave`, { method: 'POST' }); onChanged(); }
-        catch { Alert.alert('Could not reach the PFUMA/INGCEBO API.'); setBusy(false); }
+        catch { Alert.alert('Could not reach the PFUMA/INOTHO API.'); setBusy(false); }
       } },
     ]);
   };

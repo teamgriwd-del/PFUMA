@@ -1,4 +1,4 @@
-// ── PFUMA/INGCEBO imagery ──────────────────────────────────────────────────────────
+// ── PFUMA/INOTHO imagery ──────────────────────────────────────────────────────────
 //
 // Every photograph in the product resolves through this one module, so the
 // whole library can be repointed at self-hosted assets later by editing
@@ -73,7 +73,6 @@ export const ROLE_HERO = {
   Supplier:     'harvestHandshake',
   Buyer:        'cattleField',
   Police:       'barnPasture',
-  Institution:  'cropRows',
   Admin:        'cattleGolden',
 };
 

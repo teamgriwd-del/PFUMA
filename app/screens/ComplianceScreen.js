@@ -115,7 +115,7 @@ function ActionTrail({ actions = [] }) {
           <View style={{ flex: 1 }}>
             <Text style={styles.trailAction}>{a.action.replace(/_/g, ' ')}</Text>
             {a.notes ? <Text style={styles.trailNotes}>{a.notes}</Text> : null}
-            <Text style={styles.trailBy}>{a.actor_name || 'PFUMA/INGCEBO (automatic)'} · {new Date(a.created_at).toLocaleDateString()}</Text>
+            <Text style={styles.trailBy}>{a.actor_name || 'PFUMA/INOTHO (automatic)'} · {new Date(a.created_at).toLocaleDateString()}</Text>
           </View>
         </View>
       ))}
@@ -274,7 +274,7 @@ export default function ComplianceScreen({ currentUser }) {
         ) : offline ? (
           <View style={styles.emptyCard}>
             <AlertTriangle size={22} color={COLORS.border} />
-            <Text style={styles.emptyTitle}>Could not reach the PFUMA/INGCEBO API.</Text>
+            <Text style={styles.emptyTitle}>Could not reach the PFUMA/INOTHO API.</Text>
             <Text style={styles.emptyDesc}>Compliance cases are held on the server — reconnect to see them.</Text>
           </View>
         ) : cases.length === 0 ? (

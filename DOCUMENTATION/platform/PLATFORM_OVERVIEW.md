@@ -2,7 +2,7 @@
 
 ## What it is
 
-PFUMA/INGCEBO ("Pfuma" is Shona for wealth; "Ingcebo" is the Ndebele equivalent) is a multi-role
+PFUMA/INOTHO ("Pfuma" is Shona for wealth; "Inotho" is the Ndebele equivalent) is a multi-role
 web + mobile platform that turns livestock ownership, health history, and sale history into a
 **verifiable digital record** instead of paper, memory, or a stranger's word. It connects the
 people who actually touch that record in real life — the farmer, the vet, the supplier, the buyer,
@@ -51,7 +51,7 @@ system to record it in."**
 
 ## Scope: software only
 
-PFUMA/INGCEBO is a software platform (web app, mobile app, backend). It has no hardware
+PFUMA/INOTHO is a software platform (web app, mobile app, backend). It has no hardware
 component. Do not describe, pitch or budget any hardware or IoT for it — see the root
 `CLAUDE.md`.
 

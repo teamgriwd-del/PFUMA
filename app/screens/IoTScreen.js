@@ -287,7 +287,7 @@ export default function IoTScreen({ currentUser }) {
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <View style={s.header}>
           <View>
-            <Text style={s.headerSub}>PFUMA/INGCEBO</Text>
+            <Text style={s.headerSub}>PFUMA/INOTHO</Text>
             <Text style={s.headerTitle}>IoT Monitor</Text>
           </View>
         </View>
@@ -337,7 +337,7 @@ export default function IoTScreen({ currentUser }) {
       {/* Header */}
       <View style={s.header}>
         <View>
-          <Text style={s.headerSub}>PFUMA/INGCEBO</Text>
+          <Text style={s.headerSub}>PFUMA/INOTHO</Text>
           <Text style={s.headerTitle}>IoT Monitor</Text>
           <Text style={s.headerDesc}>{isLive ? 'Live collar telemetry' : 'No live collar — showing demo data'}</Text>
         </View>

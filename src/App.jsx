@@ -26,7 +26,7 @@ import {
   Zap, Clock, ArrowRight, Tag, Pill, MapPin, FileText,
   RefreshCw, DollarSign, Target, Box, PhoneCall, Star, Wheat, Store,
   Sprout, Check, Syringe, Shield, UserPlus, X, Menu, Eye, EyeOff, Handshake, Radio, FlaskConical, Camera,
-  ShieldAlert, Pencil, BookOpen, Plus, Landmark, Search,
+  ShieldAlert, Pencil, BookOpen, Plus,
 } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, ResponsiveContainer, Tooltip, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { Hero, StatCard, StatRow, Button, SectionHeading, StatusBadge, EmptyState, CardColumns } from './components/ui';
@@ -113,15 +113,15 @@ const StakeholderMap = () => (
   <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
     <div className="flex items-center gap-2 mb-1">
       <Globe size={15} className="text-pfuma-green" />
-      <h3 className="text-sm font-bold text-gray-800">How PFUMA/INGCEBO Connects Everyone</h3>
+      <h3 className="text-sm font-bold text-gray-800">How PFUMA/INOTHO Connects Everyone</h3>
     </div>
     <p className="text-xs text-gray-400 font-medium mb-5">
-      PFUMA/INGCEBO is a four-stakeholder ecosystem. Every role plays a specific part — here's how they all connect.
+      PFUMA/INOTHO is a four-stakeholder ecosystem. Every role plays a specific part — here's how they all connect.
     </p>
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
       {[
         { icon: Sprout,      role: 'Farmer',      color: 'bg-green-50 border-green-200',   text: 'text-green-800',  desc: 'Registers animals, tracks health, orders medicines, and lists livestock for sale.' },
-        { icon: Pill,        role: 'Supplier',     color: 'bg-orange-50 border-orange-200', text: 'text-orange-800', desc: 'Distributes vaccines, medicines, and feed to farmers. Receives orders through PFUMA/INGCEBO.' },
+        { icon: Pill,        role: 'Supplier',     color: 'bg-orange-50 border-orange-200', text: 'text-orange-800', desc: 'Distributes vaccines, medicines, and feed to farmers. Receives orders through PFUMA/INOTHO.' },
         { icon: Store,       role: 'Buyer',     color: 'bg-purple-50 border-purple-200', text: 'text-purple-800', desc: 'Browses certified livestock listed by farmers, places bids, and receives DVS trade certificates.' },
         { icon: Stethoscope, role: 'Veterinarian', color: 'bg-blue-50 border-blue-200',     text: 'text-blue-800',   desc: 'Certifies animal health, issues movement permits, and manages regional disease outbreaks.' },
       ].map(r => (
@@ -225,7 +225,7 @@ const SellDirectlyCard = ({ animals, currentUser }) => {
       const res = await fetch(`${API}/animals/${animalId}/transfer`, { method: 'POST', headers: { Authorization: `Bearer ${currentUser.token}` } });
       const data = await res.json();
       if (res.ok) setTransfer(data); else setError(data.error || 'Could not generate a code.');
-    } catch { setError('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { setError('Could not reach the PFUMA/INOTHO API.'); }
     setBusy(false);
   };
 
@@ -603,9 +603,9 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
 
       <div className="p-6 xl:p-8 space-y-6">
 
-      {/* Your Role on PFUMA/INGCEBO */}
+      {/* Your Role on PFUMA/INOTHO */}
       <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-        <p className="text-xs font-bold text-pfuma-green uppercase tracking-wide mb-1.5">Your Role on PFUMA/INGCEBO</p>
+        <p className="text-xs font-bold text-pfuma-green uppercase tracking-wide mb-1.5">Your Role on PFUMA/INOTHO</p>
         <h3 className="text-sm font-bold text-gray-900 mb-2">You are the heart of the herd</h3>
         <p className="text-xs text-gray-500 font-medium leading-relaxed mb-4">
           Register your animals, track their health, and reorder medicine before stocks run low. When ready, list animals on the Marketplace — a DVS vet certifies them so buyers across Zimbabwe can bid with confidence.
@@ -698,7 +698,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
               <h3 className="text-sm font-bold text-gray-800">Sell Your Animals</h3>
             </div>
             <p className="text-xs text-gray-400 font-medium mb-4 leading-snug">
-              List any animal below on the PFUMA/INGCEBO Marketplace. Every livestock listing waits for Police sale-clearance before buyers can see it or bid — a sold animal can never be listed again.
+              List any animal below on the PFUMA/INOTHO Marketplace. Every livestock listing waits for Police sale-clearance before buyers can see it or bid — a sold animal can never be listed again.
             </p>
 
             {animals.length === 0 ? (
@@ -770,7 +770,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
               <div className="mt-4 bg-purple-50 border border-purple-200 rounded-xl p-3">
                 <p className="text-xs font-bold text-purple-700 uppercase mb-1">What happens next</p>
                 <div className="space-y-1">
-                  {['Police review and clear the sale (papers, brand, movement permit)', 'Once cleared, buyers browse your listing on the Marketplace', 'A buyer places a bid — you receive it via PFUMA/INGCEBO Messenger', 'Vet issues a DVS movement certificate for the sale'].map((s, i) => (
+                  {['Police review and clear the sale (papers, brand, movement permit)', 'Once cleared, buyers browse your listing on the Marketplace', 'A buyer places a bid — you receive it via PFUMA/INOTHO Messenger', 'Vet issues a DVS movement certificate for the sale'].map((s, i) => (
                     <div key={i} className="flex items-start gap-2 text-xs text-purple-600 font-medium">
                       <span className="w-4 h-4 bg-purple-200 text-purple-700 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">{i + 1}</span>
                       {s}
@@ -791,7 +791,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
               <h3 className="text-sm font-bold text-gray-800">Medicine Cabinet</h3>
               <button onClick={() => setActiveTab('health')} className="text-xs font-bold text-pfuma-green hover:underline uppercase">Manage →</button>
             </div>
-            <p className="text-xs text-gray-400 font-medium mb-4">Your current medicine stock. Medicines are supplied by registered PFUMA/INGCEBO Suppliers — contact them via PFUMA/INGCEBO Messenger.</p>
+            <p className="text-xs text-gray-400 font-medium mb-4">Your current medicine stock. Medicines are supplied by registered PFUMA/INOTHO Suppliers — contact them via PFUMA/INOTHO Messenger.</p>
             <div className="space-y-3">
               {inventory.map(item => {
                 const isLow = item.stock <= item.min;
@@ -895,7 +895,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
               <Users size={15} className="text-pfuma-green" />
               <h3 className="text-sm font-bold text-gray-800">Farmers Near You</h3>
             </div>
-            <p className="text-xs text-gray-400 font-medium mb-4">Connect with other PFUMA/INGCEBO farmers to swap tips, feed, or breeding stock.</p>
+            <p className="text-xs text-gray-400 font-medium mb-4">Connect with other PFUMA/INOTHO farmers to swap tips, feed, or breeding stock.</p>
             {nearbyFarmers.length === 0 ? (
               <p className="text-xs text-gray-400 italic font-medium text-center py-4">No other registered farmers nearby yet</p>
             ) : (
@@ -966,7 +966,7 @@ const VetMedicationRecommender = ({ animals, currentUser }) => {
       setFeedback({ ok: true, msg: `Sent to ${animal.ownerName || 'the farmer'} — they can administer it from their Medicine Cabinet.` });
       setNotes(''); setFrequency('');
     } catch {
-      setFeedback({ ok: false, msg: 'Could not reach the PFUMA/INGCEBO API.' });
+      setFeedback({ ok: false, msg: 'Could not reach the PFUMA/INOTHO API.' });
     } finally {
       setBusy(false);
     }
@@ -1126,7 +1126,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
       if (!res.ok) return { error: data.error || 'Could not record signature.' };
       await loadVetData();
       return { ok: true };
-    } catch { return { error: 'Could not reach the PFUMA/INGCEBO API.' }; }
+    } catch { return { error: 'Could not reach the PFUMA/INOTHO API.' }; }
   };
 
   const issuePermit = async (permitId, blob) => {
@@ -1143,7 +1143,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
       if (!res.ok) return { error: data.error || 'Could not issue permit.' };
       await loadVetData();
       return { ok: true };
-    } catch { return { error: 'Could not reach the PFUMA/INGCEBO API.' }; }
+    } catch { return { error: 'Could not reach the PFUMA/INOTHO API.' }; }
   };
 
   const rejectPermit = async (permitId) => {
@@ -1200,7 +1200,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
       const data = await res.json();
       if (!res.ok) { window.alert(data.error || 'Could not update this report.'); return; }
       await loadVetData();
-    } catch { window.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
     setVerifyBusyId(null);
   };
 
@@ -1908,10 +1908,10 @@ const SupplierDashboard = ({ inventory, setActiveTab, currentUser, onMessageFarm
       {/* Role explanation */}
       <div className="grid grid-cols-1 gap-4">
         <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
-          <p className="text-xs font-bold text-pfuma-gold uppercase tracking-wide mb-2">Your Role on PFUMA/INGCEBO</p>
+          <p className="text-xs font-bold text-pfuma-gold uppercase tracking-wide mb-2">Your Role on PFUMA/INOTHO</p>
           <p className="text-sm font-bold text-gray-800 mb-2">You are a veterinary medicine &amp; vaccine distributor</p>
           <p className="text-xs text-gray-500 font-medium leading-relaxed mb-3">
-            Farmers across Zimbabwe register on PFUMA/INGCEBO to manage their herd health. When they run low on vaccines or medicines, they contact you through the platform. You fulfill the order and dispatch to the farm.
+            Farmers across Zimbabwe register on PFUMA/INOTHO to manage their herd health. When they run low on vaccines or medicines, they contact you through the platform. You fulfill the order and dispatch to the farm.
           </p>
           <div className="flex items-center gap-2 text-xs font-medium text-gray-500 flex-wrap">
             <Sprout size={16} className="text-pfuma-gold shrink-0" /><span>Farmer runs low on stock</span>
@@ -1941,12 +1941,12 @@ const SupplierDashboard = ({ inventory, setActiveTab, currentUser, onMessageFarm
 
       {/* My Stock — a Supplier's stock IS their marketplace listings; there's
           no separate warehouse/intake step. This is the first, unmissable
-          answer to "how do I get my products into PFUMA/INGCEBO?" */}
+          answer to "how do I get my products into PFUMA/INOTHO?" */}
       {myStock.length === 0 ? (
         <div className="bg-pfuma-gold/10 border-2 border-dashed border-pfuma-gold/40 rounded-2xl p-6 flex items-center justify-between gap-4 flex-wrap">
           <div>
             <h3 className="text-sm font-bold text-gray-800 mb-1">You haven't added any stock yet</h3>
-            <p className="text-xs text-gray-500 font-medium max-w-md">Posting a product on the Marketplace is how your stock gets into PFUMA/INGCEBO — the quantity you enter is what farmers see and can order against.</p>
+            <p className="text-xs text-gray-500 font-medium max-w-md">Posting a product on the Marketplace is how your stock gets into PFUMA/INOTHO — the quantity you enter is what farmers see and can order against.</p>
           </div>
           <button onClick={onAddStock} className="shrink-0 flex items-center gap-2 px-5 py-3 bg-pfuma-gold text-white rounded-xl font-bold text-xs uppercase tracking-wide hover:bg-amber-600 transition">
             <Plus size={15} /> Add Your First Product
@@ -2126,7 +2126,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
       setClaimSuccess(`${data.animal_name} is now yours.`);
       setClaimCode('');
       await loadPurchases();
-    } catch { setClaimError('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { setClaimError('Could not reach the PFUMA/INOTHO API.'); }
     setClaimBusy(false);
   };
 
@@ -2276,10 +2276,10 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
       {/* Role explanation */}
       <div className="grid grid-cols-1 gap-4">
         <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
-          <p className="text-xs font-bold text-pfuma-plum uppercase tracking-wide mb-2">Your Role on PFUMA/INGCEBO</p>
+          <p className="text-xs font-bold text-pfuma-plum uppercase tracking-wide mb-2">Your Role on PFUMA/INOTHO</p>
           <p className="text-sm font-bold text-gray-800 mb-2">You are a livestock buyer &amp; trader</p>
           <p className="text-xs text-gray-500 font-medium leading-relaxed mb-3">
-            Farmers list their animals for sale on PFUMA/INGCEBO. You browse verified listings — each animal comes with a certified Health Passport. You place a bid, the farmer accepts, and a DVS Vet issues an official movement certificate so you can legally transport the animal.
+            Farmers list their animals for sale on PFUMA/INOTHO. You browse verified listings — each animal comes with a certified Health Passport. You place a bid, the farmer accepts, and a DVS Vet issues an official movement certificate so you can legally transport the animal.
           </p>
           <div className="flex items-center gap-2 text-xs font-medium text-gray-500 flex-wrap">
             <Sprout size={16} className="text-pfuma-plum shrink-0" /><span>Farmer lists</span>
@@ -2317,7 +2317,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
             <div className="flex justify-between items-center mb-5">
               <div>
                 <h3 className="text-sm font-bold text-gray-800">Verified Marketplace Listings</h3>
-                <p className="text-xs text-gray-400 font-medium mt-0.5">All animals have a certified PFUMA/INGCEBO Health Passport — safe to bid</p>
+                <p className="text-xs text-gray-400 font-medium mt-0.5">All animals have a certified PFUMA/INOTHO Health Passport — safe to bid</p>
               </div>
               <button onClick={() => setActiveTab('profile')} className="text-xs font-bold text-pfuma-plum hover:underline uppercase">View All →</button>
             </div>
@@ -2361,7 +2361,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
             {/* Price trend chart */}
             <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
               <h3 className="text-sm font-bold text-gray-800 mb-1">Livestock Price Trend (USD / head)</h3>
-              <p className="text-xs text-gray-400 font-medium mb-4">Average price of livestock sales actually completed on PFUMA/INGCEBO, last 6 months</p>
+              <p className="text-xs text-gray-400 font-medium mb-4">Average price of livestock sales actually completed on PFUMA/INOTHO, last 6 months</p>
               {priceTrend.length === 0 ? (
                 <div className="h-36 flex items-center justify-center">
                   <p className="text-xs text-gray-400 font-medium italic">No completed sales yet — chart fills in as bids are accepted</p>
@@ -2514,7 +2514,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
             <h3 className="text-sm font-bold text-gray-800 mb-3">How to Buy</h3>
             <div className="space-y-3">
               {[
-                { n: '1', t: 'Browse Listings', d: 'All animals carry a certified PFUMA/INGCEBO Health Passport' },
+                { n: '1', t: 'Browse Listings', d: 'All animals carry a certified PFUMA/INOTHO Health Passport' },
                 { n: '2', t: 'Check the Passport', d: 'View vaccination history and breed details before bidding' },
                 { n: '3', t: 'Place a Bid', d: 'Your offer goes directly to the farmer via the platform' },
                 { n: '4', t: 'Receive Certificate', d: 'DVS movement permit issued on confirmed sale' },
@@ -2622,7 +2622,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
       const data = await res.json();
       if (!res.ok) { window.alert(data.error || 'Could not update this report.'); return; }
       await loadPendingOutbreaks();
-    } catch { window.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
     setVerifyBusyId(null);
   };
 
@@ -2644,12 +2644,12 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
       });
       const data = await res.json();
       if (!res.ok) { setOfficerError(data.error || 'Could not provision this officer.'); return; }
-      setFeedback(`${officerForm.full_name}'s nomination was submitted — PFUMA/INGCEBO Admin must approve it before the account can act as an officer. Give them their phone number and the temporary password so they're ready to log in once approved.`);
+      setFeedback(`${officerForm.full_name}'s nomination was submitted — PFUMA/INOTHO Admin must approve it before the account can act as an officer. Give them their phone number and the temporary password so they're ready to log in once approved.`);
       setOfficerForm(EMPTY_OFFICER_FORM);
       setShowAddOfficer(false);
       setTimeout(() => setFeedback(null), 6000);
     } catch {
-      setOfficerError('Could not reach the PFUMA/INGCEBO API. Is the Flask backend running?');
+      setOfficerError('Could not reach the PFUMA/INOTHO API. Is the Flask backend running?');
     } finally {
       setOfficerBusy(false);
     }
@@ -2742,7 +2742,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
       const data = await res.json();
       if (!res.ok) { setFeedback(data.error || 'Could not resolve this clearance.'); setBusyId(null); setTimeout(() => setFeedback(null), 4000); return; }
       setFeedback(status === 'cleared' ? 'Sale cleared for listing.' : 'Sale clearance rejected.');
-    } catch { setFeedback('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { setFeedback('Could not reach the PFUMA/INOTHO API.'); }
     setClearances(prev => prev.filter(c => c.id !== clearanceId));
     setBusyId(null);
     setTimeout(() => setFeedback(null), 2500);
@@ -2764,7 +2764,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
       } else {
         window.alert(data.error || 'Could not upload photo.');
       }
-    } catch { window.alert('Could not reach the PFUMA/INGCEBO API — the photo was not uploaded.'); }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API — the photo was not uploaded.'); }
     setPhotoUploadingId(null);
   };
 
@@ -2848,7 +2848,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
         role="Police"
         eyebrow={`Stock theft & verification unit · ${currentUser?.jurisdictionProvince || currentUser?.province || 'Mashonaland West'}`}
         title={`${greet()}, ${currentUser?.name || 'Officer'}`}
-        stats="Review signup verifications and livestock sale-clearance requests before they go live on PFUMA/INGCEBO."
+        stats="Review signup verifications and livestock sale-clearance requests before they go live on PFUMA/INOTHO."
         actions={
           <Button variant="onImage" icon={UserPlus} onClick={() => { setShowAddOfficer(s => !s); setOfficerError(''); }}>
             {showAddOfficer ? 'Cancel' : 'Add officer'}
@@ -2857,7 +2857,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
         alert={!queuesLoading && !apiOnline && (
           <div className="flex items-center gap-2.5 rounded-xl border border-amber-300/40 bg-amber-950/40 px-5 py-3 backdrop-blur-sm">
             <AlertTriangle size={15} className="text-amber-300 shrink-0" aria-hidden="true" />
-            <span className="text-sm font-bold text-amber-50">Couldn't reach the PFUMA/INGCEBO API — showing demo data. </span>
+            <span className="text-sm font-bold text-amber-50">Couldn't reach the PFUMA/INOTHO API — showing demo data. </span>
             <button onClick={loadQueues} className="text-sm font-bold text-amber-50 underline underline-offset-2 hover:text-white shrink-0">Retry</button>
           </div>
         )}
@@ -2877,13 +2877,13 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
           signup, and an existing officer can no longer unilaterally verify
           the next one (that was the fraud path: one compromised or rogue
           account minting others). This submits a pending request that only
-          PFUMA/INGCEBO Admin can approve, in the Admin Panel. */}
+          PFUMA/INOTHO Admin can approve, in the Admin Panel. */}
       {showAddOfficer && (
         <form id="police-officer-form" onSubmit={provisionOfficer} className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
           <div className="flex items-start justify-between">
             <div>
               <h3 className="text-sm font-bold text-white mb-1">Nominate New Officer</h3>
-              <p className="text-xs text-gray-500 font-medium">Police accounts aren't self-service signup. This submits a request — PFUMA/INGCEBO Admin must review and approve it (confirming a real officer vouched for them) before the account can log in and act as Police.</p>
+              <p className="text-xs text-gray-500 font-medium">Police accounts aren't self-service signup. This submits a request — PFUMA/INOTHO Admin must review and approve it (confirming a real officer vouched for them) before the account can log in and act as Police.</p>
             </div>
             <button type="button" onClick={() => setShowAddOfficer(false)} className="text-gray-500 hover:text-white transition p-1">
               <X size={16} />
@@ -3262,249 +3262,6 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
   );
 };
 
-// ── INSTITUTION DASHBOARD (Bank/Insurer) ────────────────────────────────────
-const InstitutionDashboard = ({ currentUser, setActiveTab }) => {
-  const [code, setCode] = useState('');
-  const [result, setResult] = useState(null); // null = nothing looked up yet
-  const [lookupBusy, setLookupBusy] = useState(false);
-  const [lookupError, setLookupError] = useState('');
-  const [flagBusy, setFlagBusy] = useState(false);
-  const [ledger, setLedger] = useState([]);
-  const [ledgerLoading, setLedgerLoading] = useState(true);
-
-  const loadLedger = useCallback(async () => {
-    if (!currentUser?.token) return;
-    try {
-      const res = await fetch(`${API}/institution/certificates/mine`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
-      if (res.ok) setLedger(await res.json());
-    } catch { /* offline — leave empty, no fake fallback */ }
-    setLedgerLoading(false);
-  }, [currentUser?.token]);
-
-  useEffect(() => { loadLedger(); }, [loadLedger]);
-
-  const lookup = async (e) => {
-    e.preventDefault();
-    if (!code.trim()) return;
-    setLookupBusy(true); setLookupError(''); setResult(null);
-    try {
-      const res = await fetch(`${API}/institution/certificates/${encodeURIComponent(code.trim())}`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
-      const data = await res.json();
-      if (!res.ok) { setLookupError(data.error || 'Could not find this certificate.'); setLookupBusy(false); return; }
-      setResult(data);
-      await loadLedger();
-    } catch { setLookupError('Could not reach the PFUMA/INGCEBO API.'); }
-    setLookupBusy(false);
-  };
-
-  const flagCollateral = async () => {
-    if (!result) return;
-    setFlagBusy(true);
-    try {
-      const res = await fetch(`${API}/institution/certificates/${encodeURIComponent(code.trim())}/flag`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${currentUser.token}` },
-        body: JSON.stringify({}),
-      });
-      if (res.ok) {
-        setResult(r => ({ ...r, flagged_by_me: true, already_pledged: true }));
-        await loadLedger();
-      }
-    } catch { /* offline */ }
-    setFlagBusy(false);
-  };
-
-  const institutionInitials = (currentUser?.org_name || currentUser?.name || 'I').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
-  const flaggedCount = ledger.filter(l => l.flagged_as_collateral).length;
-  const scrollToId = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-  return (
-    <div className="bg-bark-950 lg:bg-pfuma-cream h-full overflow-y-auto text-left">
-      <div className="lg:hidden p-4 pb-4 space-y-4">
-
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-teal-700 flex items-center justify-center text-white font-bold text-sm shrink-0">{institutionInitials}</div>
-          <div className="min-w-0">
-            <p className="text-white/40 text-xs font-bold uppercase tracking-[2px]">{greet()}, {currentUser?.institutionType || 'Institution'}</p>
-            <h2 className="text-white text-base font-bold truncate">{currentUser?.org_name || currentUser?.name || 'Institution'}</h2>
-          </div>
-        </div>
-
-        {/* Metric bar */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-teal-950 border border-teal-900/60 rounded-2xl p-3">
-            <Search size={14} className="text-teal-400 mb-2" />
-            <p className="text-white text-lg font-bold leading-none">{ledger.length}</p>
-            <p className="text-teal-300/70 text-xs font-bold uppercase tracking-wide mt-1">Checked</p>
-          </div>
-          <div className="bg-amber-950 border border-amber-900/60 rounded-2xl p-3">
-            <ShieldAlert size={14} className="text-amber-400 mb-2" />
-            <p className="text-white text-lg font-bold leading-none">{flaggedCount}</p>
-            <p className="text-amber-300/70 text-xs font-bold uppercase tracking-wide mt-1">Flagged</p>
-          </div>
-        </div>
-
-        {/* Quick actions pill bar */}
-        <div className="bg-teal-700 rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
-          {[
-            { icon: Search,        label: 'Look Up',    onClick: () => scrollToId('institution-lookup') },
-            { icon: Landmark,      label: 'My Lookups', onClick: () => scrollToId('institution-ledger') },
-          ].map(q => (
-            <button key={q.label} onClick={q.onClick} className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-white/90 hover:bg-white/10 transition shrink-0 whitespace-nowrap">
-              <q.icon size={13} /><span className="text-xs font-bold">{q.label}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Action grid */}
-        <div>
-          <p className="text-white/30 text-xs font-bold uppercase tracking-[2px] mb-2.5 px-1">Quick Actions</p>
-          <div className="grid grid-cols-3 gap-2.5">
-            {[
-              { icon: Search,        label: 'Look Up',    color: 'bg-white/10', onClick: () => scrollToId('institution-lookup') },
-              { icon: Landmark,      label: 'My Lookups', color: 'bg-white/10', badge: flaggedCount || null, onClick: () => scrollToId('institution-ledger') },
-              { icon: MessageSquare, label: 'Messenger',  color: 'bg-white/10', tab: 'vet' },
-            ].map(a => (
-              <button key={a.label} onClick={() => a.onClick ? a.onClick() : setActiveTab(a.tab)} className="relative bg-bark-900 border border-white/5 rounded-2xl p-3 flex flex-col items-center gap-2 hover:bg-bark-800 transition">
-                {a.badge ? <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 flex items-center justify-center bg-red-500 text-white text-xs font-bold rounded-full">{a.badge}</span> : null}
-                <div className={`w-10 h-10 rounded-xl ${a.color} flex items-center justify-center`}><a.icon size={17} className="text-white" /></div>
-                <span className="text-white/70 text-xs font-bold text-center leading-tight">{a.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="hidden lg:block">
-
-      <DashboardHero
-        role="Institution"
-        eyebrow={`${greet()} · ${currentUser?.institutionType || 'Institution'}`}
-        title="Certificate verification"
-        stats={`${ledger.length} certificate${ledger.length !== 1 ? 's' : ''} checked · ${ledger.filter(l => l.flagged_as_collateral).length} flagged as collateral`}
-      />
-
-      <div className="p-6 pb-0">
-      {/* Role explanation */}
-      <div className="grid grid-cols-1 gap-4">
-        <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
-          <p className="text-xs font-bold text-teal-700 uppercase tracking-wide mb-2">Your Role on PFUMA/INGCEBO</p>
-          <p className="text-sm font-bold text-gray-800 mb-2">You verify livestock as loan/insurance collateral</p>
-          <p className="text-xs text-gray-500 font-medium leading-relaxed">
-            A farmer shares you a certificate code for an animal they're offering as collateral. Look it up here — the check is saved to your ledger, and flagging it as held collateral warns any other lender who checks the same certificate.
-          </p>
-        </div>
-      </div>
-      </div>
-      </div>
-
-      <div className="p-4 pt-4 lg:p-6 lg:pt-6">
-      <CardColumns>
-
-        <div className="contents">
-          {/* Lookup box */}
-          <div id="institution-lookup" className="bg-bark-900 lg:bg-white border border-white/5 lg:border-gray-100 rounded-2xl p-5 lg:shadow-sm">
-            <h3 className="text-sm font-bold text-white lg:text-gray-800 mb-1">Look Up a Certificate</h3>
-            <p className="text-xs text-white/40 lg:text-gray-400 font-medium mb-4">Enter the code from the certificate the farmer shared with you.</p>
-            <form onSubmit={lookup} className="flex gap-2">
-              <input
-                value={code} onChange={e => setCode(e.target.value)}
-                placeholder="e.g. 51a18e001813" maxLength={20}
-                className="flex-1 min-w-0 px-3 py-2.5 bg-white/5 lg:bg-gray-50 rounded-xl border-2 border-transparent focus:border-teal-700 outline-none font-bold text-sm text-center tracking-[0.15em] text-white lg:text-gray-800 placeholder:text-white/20 lg:placeholder:text-gray-300 placeholder:tracking-normal placeholder:font-medium"
-              />
-              <button type="submit" disabled={lookupBusy || !code.trim()} className="shrink-0 flex items-center gap-2 px-5 py-2.5 bg-teal-700 text-white rounded-xl font-bold text-xs uppercase tracking-wide hover:bg-teal-800 transition disabled:opacity-50">
-                <Search size={14} /> {lookupBusy ? '…' : 'Verify'}
-              </button>
-            </form>
-            {lookupError && <p className="text-xs text-red-400 lg:text-red-500 font-bold mt-3">{lookupError}</p>}
-
-            {result && (
-              <div className="mt-4 rounded-2xl border-2 border-teal-900/60 lg:border-teal-100 bg-teal-950/40 lg:bg-teal-50/50 p-5">
-                {result.already_pledged && (
-                  <div className="flex items-center gap-2 bg-red-950/60 lg:bg-red-50 border border-red-900/60 lg:border-red-200 text-red-300 lg:text-red-700 rounded-xl px-3 py-2.5 mb-4 text-xs font-bold">
-                    <ShieldAlert size={14} className="shrink-0" /> Already flagged as held collateral{result.flagged_by_me ? ' by you' : ' by another institution'} — verify with the farmer before relying on it.
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-4">
-                  {[
-                    ['Animal', result.name],
-                    ['Species / Breed', `${result.species}${result.breed ? ' — ' + result.breed : ''}`],
-                    ['Owner', result.owner_name],
-                    ['Certified Value', `USD ${Number(result.estimated_value).toLocaleString()}`],
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <p className="text-xs font-bold text-white/40 lg:text-gray-400 uppercase tracking-wide mb-0.5">{label}</p>
-                      <p className="text-sm font-bold text-white lg:text-gray-800">{value}</p>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  onClick={flagCollateral} disabled={flagBusy || result.flagged_by_me}
-                  className="w-full mt-4 py-2.5 bg-gray-700 lg:bg-gray-800 text-white rounded-xl font-bold text-xs uppercase tracking-wide hover:bg-gray-600 lg:hover:bg-gray-900 transition disabled:opacity-50"
-                >
-                  {result.flagged_by_me ? 'Flagged as Held Collateral ✓' : flagBusy ? 'Flagging…' : 'Flag as Held Collateral'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Ledger */}
-          <div id="institution-ledger" className="bg-bark-900 lg:bg-white border border-white/5 lg:border-gray-100 rounded-2xl p-5 lg:shadow-sm">
-            <h3 className="text-sm font-bold text-white lg:text-gray-800 mb-1">My Lookups</h3>
-            <p className="text-xs text-white/40 lg:text-gray-400 font-medium mb-4">Every certificate you've checked, most recent first.</p>
-            {ledgerLoading ? (
-              <p className="text-xs text-white/30 lg:text-gray-400 font-medium italic text-center py-8">Loading…</p>
-            ) : ledger.length === 0 ? (
-              <div className="text-center py-10 border-2 border-dashed border-white/10 lg:border-gray-200 rounded-2xl">
-                <Landmark size={28} className="mx-auto text-white/20 lg:text-gray-300 mb-2" />
-                <p className="text-sm font-bold text-white/30 lg:text-gray-400">No certificates checked yet</p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {ledger.map((l, i) => (
-                  <div key={`${l.verification_code}-${i}`} className="flex items-center gap-3 p-3.5 bg-white/[0.03] lg:bg-gray-50 rounded-xl">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-white lg:text-gray-800 truncate">{l.animal_name} <span className="text-white/40 lg:text-gray-400 font-medium">· {l.species}</span></p>
-                      <p className="text-xs text-white/30 lg:text-gray-400 font-medium">{l.owner_name} · checked {new Date(l.looked_up_at).toLocaleDateString()}</p>
-                    </div>
-                    <p className="text-xs font-bold text-teal-400 lg:text-teal-700 shrink-0">${Number(l.estimated_value).toLocaleString()}</p>
-                    {!!l.flagged_as_collateral && (
-                      <span className="text-xs font-bold px-2 py-0.5 rounded-full uppercase shrink-0 bg-teal-500/15 lg:bg-teal-100 text-teal-300 lg:text-teal-700">Flagged</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="contents">
-          <div className="bg-bark-900 lg:bg-white border border-white/5 lg:border-gray-100 rounded-2xl p-5 lg:shadow-sm">
-            <h3 className="text-sm font-bold text-white lg:text-gray-800 mb-3">How It Works</h3>
-            <div className="space-y-3">
-              {[
-                { n: '1', t: 'Get the Code', d: 'A farmer shares the certificate code for an animal offered as collateral' },
-                { n: '2', t: 'Verify It', d: 'Look it up above — animal, owner, and certified value confirmed instantly' },
-                { n: '3', t: 'Check for Conflicts', d: 'A red warning means it’s already pledged elsewhere' },
-                { n: '4', t: 'Flag It', d: 'Mark it as held collateral so the next lender sees it’s taken' },
-              ].map(s => (
-                <div key={s.n} className="flex items-start gap-3">
-                  <div className="w-5 h-5 bg-teal-700 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 mt-0.5">{s.n}</div>
-                  <div>
-                    <p className="text-xs font-bold text-white lg:text-gray-800">{s.t}</p>
-                    <p className="text-xs text-white/40 lg:text-gray-400 font-medium">{s.d}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </CardColumns>
-      </div>
-    </div>
-  );
-};
-
 // ── NAV config ─────────────────────────────────────────────────────────────
 const NAV_SECTIONS = {
   Farmer: [
@@ -3619,20 +3376,6 @@ const NAV_SECTIONS = {
       ]
     },
   ],
-  Institution: [
-    {
-      section: 'Overview',
-      items: [
-        { tab: 'dashboard',   icon: LayoutDashboard, label: 'Dashboard',     desc: 'Certificate lookups & ledger' },
-      ]
-    },
-    {
-      section: 'Connect',
-      items: [
-        { tab: 'vet',         icon: MessageSquare,   label: 'Messenger',     desc: 'Vets, suppliers, farmers & buyers' },
-      ]
-    },
-  ],
 };
 
 // ── Role chrome ──
@@ -3647,11 +3390,11 @@ const SIDEBAR_BG = 'bg-bark-900';
 
 const ROLE_ACCENT = {
   Farmer: SIDEBAR_BG, Veterinarian: SIDEBAR_BG, Supplier: SIDEBAR_BG,
-  Buyer: SIDEBAR_BG, Police: SIDEBAR_BG, Institution: SIDEBAR_BG,
+  Buyer: SIDEBAR_BG, Police: SIDEBAR_BG,
 };
 const ROLE_ACTIVE_BG = {
   Farmer: 'bg-white/[0.07]', Veterinarian: 'bg-white/[0.07]', Supplier: 'bg-white/[0.07]',
-  Buyer: 'bg-white/[0.07]', Police: 'bg-white/[0.07]', Institution: 'bg-white/[0.07]',
+  Buyer: 'bg-white/[0.07]', Police: 'bg-white/[0.07]',
 };
 
 // The one differentiating colour per role, drawn from the earthy palette so
@@ -3662,7 +3405,6 @@ const ROLE_TINT = {
   Supplier:     { text: 'text-orange-300', bg: 'bg-orange-300' },
   Buyer:        { text: 'text-purple-300', bg: 'bg-purple-300' },
   Police:       { text: 'text-red-300',    bg: 'bg-red-300'    },
-  Institution:  { text: 'text-green-300',  bg: 'bg-green-300'  },
 };
 
 const IMAGE_BY_SPECIES = {
@@ -3920,7 +3662,7 @@ function App() {
         ? { ok: true, warning: `Animal registered, but ${extraFailed} of ${files.length - 1} extra photo(s) didn't upload — add them again from the animal's profile.` }
         : { ok: true };
     } catch {
-      return { ok: false, error: 'Could not reach the PFUMA/INGCEBO API. Is the Flask backend running?' };
+      return { ok: false, error: 'Could not reach the PFUMA/INOTHO API. Is the Flask backend running?' };
     }
   };
 
@@ -3938,7 +3680,7 @@ function App() {
       if (failed > 0) return { ok: succeeded > 0, error: `${succeeded} added, ${failed} failed — try adding the missing one(s) again.` };
       return { ok: true };
     } catch {
-      return { ok: false, error: 'Could not reach the PFUMA/INGCEBO API. Is the Flask backend running?' };
+      return { ok: false, error: 'Could not reach the PFUMA/INOTHO API. Is the Flask backend running?' };
     }
   };
 
@@ -4094,7 +3836,7 @@ function App() {
         <div className="px-5 pt-6 pb-5 flex items-start gap-3">
           <img src={pfumaMark} alt="" className="w-10 h-10 rounded-xl shrink-0 object-cover" />
           <div className="flex-1 min-w-0 pt-0.5">
-            <span className="text-[1.0625rem] font-extrabold tracking-tight block leading-none">PFUMA/INGCEBO</span>
+            <span className="text-[1.0625rem] font-extrabold tracking-tight block leading-none">PFUMA/INOTHO</span>
             <span className={`text-[0.6875rem] font-bold uppercase tracking-[0.12em] mt-1.5 block ${tint.text}`}>
               {role}
             </span>
@@ -4281,7 +4023,7 @@ function App() {
             <Menu size={20} />
           </button>
           <img src={pfumaMark} alt="" className="w-7 h-7 rounded-lg shrink-0 object-cover" />
-          <span className="text-[0.9375rem] font-extrabold text-gray-900 tracking-tight">PFUMA/INGCEBO</span>
+          <span className="text-[0.9375rem] font-extrabold text-gray-900 tracking-tight">PFUMA/INOTHO</span>
           <span className={`text-[0.625rem] font-bold uppercase tracking-[0.1em] px-2 py-0.5 rounded-full bg-cream text-bark-500`}>
             {role}
           </span>
@@ -4357,7 +4099,6 @@ function App() {
               {role === 'Supplier'     && <SupplierDashboard     inventory={inventory} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} onAddStock={openMarketplacePostForm} />}
               {role === 'Buyer'     && <BuyerDashboard     setActiveTab={setActiveTab} currentUser={currentUser} onMessageSeller={requestVetContact} />}
               {role === 'Police'       && <PoliceDashboard       notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
-              {role === 'Institution'  && <InstitutionDashboard  currentUser={currentUser} setActiveTab={setActiveTab} />}
             </ErrorBoundary>
           )}
           {activeTab === 'profile'     && <ErrorBoundary><AnimalProfile animals={animals} onAddAnimal={addAnimal} onAddAnimalPhotos={addAnimalPhotos} auditLog={auditLog} currentUser={currentUser} onListAnimal={handleListAnimal} onAnimalsChanged={() => loadUserData(currentUser)} /></ErrorBoundary>}

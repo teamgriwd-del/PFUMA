@@ -7,7 +7,7 @@ Every headline feature is built to mirror a specific piece of Zimbabwean law, re
 Council), documented in full in the [`compliance-research/`](../compliance-research/) folder
 (`compliance-research/laws/`, `compliance-research/species/`, `compliance-research/signup-verification-requirements.md`).
 
-| What PFUMA/INGCEBO enforces | The law it operationalizes |
+| What PFUMA/INOTHO enforces | The law it operationalizes |
 |---|---|
 | Listings start `pending_clearance`; an officer verifies ownership and brand papers and issues a movement-permit number | Stock Theft Prevention Act [9:18] |
 | Vet signup requires a CVSZ registration number, peer-reviewed by an already-verified vet | Veterinary Surgeons Act [27:15] |
@@ -34,7 +34,7 @@ When repositioning for a different regulator or domain:
    regulates).
 2. Find the actual instrument (Act, SI, regulator directive) that already requires that check on
    paper.
-3. Show the same thing PFUMA/INGCEBO shows here: the check is enforced *in the software*, not left
+3. Show the same thing PFUMA/INOTHO shows here: the check is enforced *in the software*, not left
    to a paper policy that can be skipped.
 4. Cite the source the way `compliance-research/` does — reviewers doing due diligence for an innovation
    competition specifically reward "we checked this against the real law" over "this seems useful."

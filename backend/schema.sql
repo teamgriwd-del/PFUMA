@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone         VARCHAR(20)  NOT NULL,
   national_id_number VARCHAR(20),   -- Zimbabwe national ID, e.g. 63-1234567A00 (format-checked, see backend/app.py)
   email         VARCHAR(120),
-  role          ENUM('Farmer','Veterinarian','Supplier','Buyer','Police','Admin','Institution') NOT NULL,
+  role          ENUM('Farmer','Veterinarian','Supplier','Buyer','Police','Admin') NOT NULL,
   org_name      VARCHAR(120),          -- farm/business/practice name
   province      VARCHAR(60),
   district      VARCHAR(60),
@@ -41,8 +41,6 @@ CREATE TABLE IF NOT EXISTS users (
   badge_number   VARCHAR(40),
   station        VARCHAR(120),
   jurisdiction_province VARCHAR(60),
-  -- Institution-specific (bank/insurer verifying valuation certificates)
-  institution_type ENUM('Bank','Insurer','Other') NULL,
   -- Vet/Police-specific: 'national' sees across every province instead of
   -- just their own (see officer_region()/is_national_officer() in app.py),
   -- and is who's authorized to verify an outbreak report before it
@@ -72,7 +70,7 @@ CREATE TABLE IF NOT EXISTS users (
 -- ensure_schema() runs the real widen → UPDATE → narrow migration for that
 -- automatically on every startup, so a fresh manual run of just this file is
 -- the only place this simple form is safe.
-ALTER TABLE users MODIFY COLUMN role ENUM('Farmer','Veterinarian','Supplier','Buyer','Police','Admin','Institution') NOT NULL;
+ALTER TABLE users MODIFY COLUMN role ENUM('Farmer','Veterinarian','Supplier','Buyer','Police','Admin') NOT NULL;
 
 -- ── ANIMALS ──────────────────────────────────────────────────
 -- Arnold's web app animal registry, available via API.
@@ -742,23 +740,6 @@ CREATE TABLE IF NOT EXISTS valuation_certificates (
   FOREIGN KEY (issued_by)         REFERENCES users(id)   ON DELETE CASCADE
 );
 
--- ── CERTIFICATE LOOKUPS (Institution ledger + collateral flagging) ──
--- One row per (certificate, institution) pair — an Institution's own record
--- of what they've checked, plus whether they've flagged it as held collateral
--- so a second lender/insurer sees it's already pledged without either side
--- exposing who holds it.
-CREATE TABLE IF NOT EXISTS certificate_lookups (
-  id                    INT AUTO_INCREMENT PRIMARY KEY,
-  certificate_id        INT NOT NULL,
-  institution_id        INT NOT NULL,
-  flagged_as_collateral BOOLEAN NOT NULL DEFAULT FALSE,
-  notes                 VARCHAR(300),
-  created_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uniq_cert_institution (certificate_id, institution_id),
-  FOREIGN KEY (certificate_id) REFERENCES valuation_certificates(id) ON DELETE CASCADE,
-  FOREIGN KEY (institution_id) REFERENCES users(id)                 ON DELETE CASCADE
-);
-
 -- ── ANIMAL TRANSFERS (off-platform sales) ────────────────────
 -- Covers a sale that happens outside the Marketplace bid/accept flow — a
 -- farmer selling to a neighbor for cash, say. The seller generates a short
@@ -801,8 +782,8 @@ CREATE TABLE IF NOT EXISTS import_logs (
 -- real completed deal (context_type + context_id point at it: a sold
 -- listing, a delivered order, a completed cooperative vet request, or a
 -- claimed animal transfer) — one rating per rater per deal, so a user
--- can't be pumped up or piled on with fake reviews. Police, Admin and
--- Institution are never rated (regulators, not trading parties).
+-- can't be pumped up or piled on with fake reviews. Police and
+-- Admin are never rated (regulators, not trading parties).
 -- Admin can hide an abusive rating; a hidden rating stops counting
 -- toward the average. Created by ensure_schema() on existing databases.
 CREATE TABLE IF NOT EXISTS user_ratings (
@@ -876,10 +857,6 @@ VALUES (3, 'Chido Ncube', '0773000003', '63-1000003C08', 'Supplier', 'AgroChem Z
 -- Demo user: Buyer
 INSERT IGNORE INTO users (id, full_name, phone, national_id_number, role, org_name, province, business_reg, trading_areas, password_hash, verification_status, verified_by)
 VALUES (4, 'ZimAgro Enterprise', '0774000004', '63-1000004D19', 'Buyer', 'ZimAgro Ltd', 'Harare', 'BP-67890/2023', 'Mashonaland West,Midlands,Harare', '$2b$12$ehzt67O363Q.ihnPFIXf5uNgjqwdMcLgcCoYe7RaGV7lCl1uVblHG', 'verified', 5);
-
--- Demo user: Institution (Bank)
-INSERT IGNORE INTO users (id, full_name, phone, national_id_number, role, org_name, province, business_reg, institution_type, password_hash, verification_status, verified_by)
-VALUES (6, 'Zimbabwe Trust Bank', '0776000006', '63-1000006F00', 'Institution', 'Zimbabwe Trust Bank — Harare Branch', 'Harare', 'RBZ-BNK-2024-0007', 'Bank', '$2b$12$ehzt67O363Q.ihnPFIXf5uNgjqwdMcLgcCoYe7RaGV7lCl1uVblHG', 'verified', 5);
 
 -- Demo animals (owned by Arnold)
 INSERT IGNORE INTO animals (id, owner_id, name, species, breed, birth_date, tag_id, brand_id, birth_weight, current_weight, for_sale)

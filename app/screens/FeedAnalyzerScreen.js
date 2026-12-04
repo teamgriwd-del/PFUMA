@@ -57,7 +57,7 @@ const NutrientBar = ({ label, value, display, max, color }) => (
 
 // ── RATION BUILDER ────────────────────────────────────────────
 // Computes what THIS animal (real species/weight/age) needs today and
-// prices the ration against live PFUMA/INGCEBO Marketplace listings — the part
+// prices the ration against live PFUMA/INOTHO Marketplace listings — the part
 // that goes beyond "here's what's in maize".
 function RationBuilder({ currentUser, feeds }) {
   const [animals, setAnimals]         = useState([]);
@@ -131,7 +131,7 @@ function RationBuilder({ currentUser, feeds }) {
         return;
       }
       setRows(data.items.map(it => ({ feedId: it.feed_type_id, qtyKg: String(it.qty_kg) })));
-      setFormulateNote(`Cheapest feasible ration at real PFUMA/INGCEBO supplier prices — USD ${data.total_cost_usd.toFixed(2)}/day.`);
+      setFormulateNote(`Cheapest feasible ration at real PFUMA/INOTHO supplier prices — USD ${data.total_cost_usd.toFixed(2)}/day.`);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -187,7 +187,7 @@ function RationBuilder({ currentUser, feeds }) {
       <View style={styles.pitchBox}>
         <Calculator size={16} color={COLORS.primary} />
         <Text style={styles.pitchText}>
-          You already know Maize is energy and Soya is protein. What this calculates is exactly how many grams of protein <Text style={{ fontFamily: FONTS.extrabold }}>this animal</Text>, at <Text style={{ fontFamily: FONTS.extrabold }}>this weight and age</Text>, needs today — and what that ration costs at real PFUMA/INGCEBO supplier prices.
+          You already know Maize is energy and Soya is protein. What this calculates is exactly how many grams of protein <Text style={{ fontFamily: FONTS.extrabold }}>this animal</Text>, at <Text style={{ fontFamily: FONTS.extrabold }}>this weight and age</Text>, needs today — and what that ration costs at real PFUMA/INOTHO supplier prices.
         </Text>
       </View>
 
@@ -306,7 +306,7 @@ function RationBuilder({ currentUser, feeds }) {
                   {preview.anyUnpriced && (
                     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 4 }}>
                       <AlertTriangle size={13} color={COLORS.gold} style={{ marginTop: 1 }} />
-                      <Text style={[styles.warnText, { flex: 1 }]}>One or more feeds have no live PFUMA/INGCEBO supplier listing — cost shown is partial.</Text>
+                      <Text style={[styles.warnText, { flex: 1 }]}>One or more feeds have no live PFUMA/INOTHO supplier listing — cost shown is partial.</Text>
                     </View>
                   )}
 
@@ -356,7 +356,7 @@ function RationBuilder({ currentUser, feeds }) {
 // "is today's ration balanced", it's "will my herd survive the dry
 // season before the rains come back". Totals the whole registered
 // herd's dry-matter tonnage need for N months and prices it at real
-// PFUMA/INGCEBO listings.
+// PFUMA/INOTHO listings.
 const MONTH_PRESETS = [2, 3, 4, 6];
 
 function DrySeasonBudget({ currentUser }) {
@@ -387,7 +387,7 @@ function DrySeasonBudget({ currentUser }) {
       <View style={styles.pitchBox}>
         <CloudRain size={16} color={COLORS.primary} />
         <Text style={styles.pitchText}>
-          The question that actually matters in a drought isn't what's in your feed bag — it's whether you have enough of it. This totals the dry-matter tonnage your <Text style={{ fontFamily: FONTS.extrabold }}>whole registered herd</Text> needs to survive the dry season, and what that costs at real PFUMA/INGCEBO listings.
+          The question that actually matters in a drought isn't what's in your feed bag — it's whether you have enough of it. This totals the dry-matter tonnage your <Text style={{ fontFamily: FONTS.extrabold }}>whole registered herd</Text> needs to survive the dry season, and what that costs at real PFUMA/INOTHO listings.
         </Text>
       </View>
 
@@ -546,7 +546,7 @@ export default function FeedAnalyzerScreen({ currentUser }) {
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.headerSub}>PFUMA/INGCEBO</Text>
+          <Text style={styles.headerSub}>PFUMA/INOTHO</Text>
           <Text style={styles.headerTitle}>Feed Analyzer</Text>
           <Text style={styles.headerDesc}>Not just what's in the bag — what your animal needs today</Text>
         </View>

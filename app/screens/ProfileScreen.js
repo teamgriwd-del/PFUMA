@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import {
   Users, ShoppingCart, Wheat, Stethoscope, Pill, AlertTriangle,
   Store, Sprout, LogOut, ChevronRight, Camera, HeartPulse, ShieldAlert, Handshake,
-  Shield, Landmark, Package, BookOpen,
+  Shield, Package, BookOpen,
 } from 'lucide-react-native';
 import { COLORS, API, FONTS } from '../config';
 import { authFetch, assetToFormFile } from '../api';
@@ -23,8 +23,8 @@ const MenuItem = ({ icon: Icon, label, desc, color, onPress }) => (
   </TouchableOpacity>
 );
 
-const ROLE_ICON  = { Farmer: Sprout, Veterinarian: Stethoscope, Supplier: Pill, Buyer: Store, Police: Shield, Institution: Landmark };
-const ROLE_COLOR = { Farmer: COLORS.primary, Veterinarian: '#3B342D', Supplier: '#8E450E', Buyer: '#523B4D', Police: COLORS.danger, Institution: '#465032' };
+const ROLE_ICON  = { Farmer: Sprout, Veterinarian: Stethoscope, Supplier: Pill, Buyer: Store, Police: Shield };
+const ROLE_COLOR = { Farmer: COLORS.primary, Veterinarian: '#3B342D', Supplier: '#8E450E', Buyer: '#523B4D', Police: COLORS.danger };
 
 export default function ProfileScreen({ navigation, currentUser, onLogout, onUserUpdate }) {
   const role      = currentUser?.role || 'Farmer';
@@ -142,7 +142,7 @@ export default function ProfileScreen({ navigation, currentUser, onLogout, onUse
           <View style={styles.apiStatus}>
             <View style={styles.apiDot} />
             <View>
-              <Text style={styles.apiLabel}>PFUMA/INGCEBO API</Text>
+              <Text style={styles.apiLabel}>PFUMA/INOTHO API</Text>
               <Text style={styles.apiUrl}>{API}</Text>
             </View>
           </View>
@@ -168,7 +168,7 @@ export default function ProfileScreen({ navigation, currentUser, onLogout, onUse
       <View style={[styles.section, { marginBottom: 40 }]}>
         <View style={styles.aboutCard}>
           <View style={styles.aboutLogo}><Image source={pfumaMark} style={styles.aboutLogoImg} /></View>
-          <Text style={styles.aboutName}>PFUMA/INGCEBO</Text>
+          <Text style={styles.aboutName}>PFUMA/INOTHO</Text>
           <Text style={styles.aboutTagline}>Zimbabwe's Livestock Intelligence Platform</Text>
           <Text style={styles.aboutDesc}>Built by Arnold Mapindu &amp; Addy · 2026{'\n'}React Native (Expo) · Flask API · MySQL</Text>
           <View style={styles.stakeholderRow}>

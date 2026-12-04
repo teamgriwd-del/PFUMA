@@ -67,7 +67,7 @@ export const TrustProfileModal = ({ visible, userId, name, currentUser, onClose 
       const res = await authFetch(currentUser, `/users/${userId}/ratings`);
       if (res.ok) setData(await res.json());
       else setError('Ratings are not available for this account.');
-    } catch { setError('Could not reach the PFUMA/INGCEBO server.'); }
+    } catch { setError('Could not reach the PFUMA/INOTHO server.'); }
   }, [userId, currentUser]);
 
   useEffect(() => { if (visible) load(); }, [visible, load]);

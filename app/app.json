@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "PFUMA/INGCEBO",
+    "name": "PFUMA/INOTHO",
     "slug": "pfuma",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -9,7 +9,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "PFUMA/INGCEBO needs access to your photos so you can attach a real photo of an animal or listing."
+        "NSPhotoLibraryUsageDescription": "PFUMA/INOTHO needs access to your photos so you can attach a real photo of an animal or listing."
       }
     },
     "android": {
@@ -33,7 +33,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "PFUMA/INGCEBO needs access to your photos so you can attach a real photo of an animal or listing."
+          "photosPermission": "PFUMA/INOTHO needs access to your photos so you can attach a real photo of an animal or listing."
         }
       ],
       "expo-font",

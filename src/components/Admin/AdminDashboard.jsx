@@ -123,7 +123,7 @@ const UsersTab = ({ currentUser }) => {
       window.alert(data.new_password
         ? `New password for ${u.full_name}: ${data.new_password}\n\nShare this with them directly — it won't be shown again.`
         : `Password updated for ${u.full_name}.`);
-    } catch { window.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
     setBusyId(null);
   };
 
@@ -141,7 +141,7 @@ const UsersTab = ({ currentUser }) => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { window.alert(data.error || 'Could not update this officer\'s tier.'); return; }
       await load();
-    } catch { window.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
     setBusyId(null);
   };
 
@@ -155,7 +155,7 @@ const UsersTab = ({ currentUser }) => {
         </div>
         <select value={roleFilter} onChange={e => setRoleFilter(e.target.value)} className="px-3 py-2.5 bg-white rounded-xl border border-gray-200 text-xs font-bold">
           <option value="">All roles</option>
-          {['Farmer', 'Veterinarian', 'Supplier', 'Buyer', 'Police', 'Institution'].map(r => <option key={r} value={r}>{r}</option>)}
+          {['Farmer', 'Veterinarian', 'Supplier', 'Buyer', 'Police'].map(r => <option key={r} value={r}>{r}</option>)}
         </select>
         <select value={verFilter} onChange={e => setVerFilter(e.target.value)} className="px-3 py-2.5 bg-white rounded-xl border border-gray-200 text-xs font-bold">
           <option value="">All statuses</option>
@@ -823,7 +823,7 @@ const IoTControlTab = ({ currentUser }) => {
         setFeedback(data.error || 'Push failed');
       }
     } catch {
-      setFeedback('Offline — could not reach the PFUMA/INGCEBO API');
+      setFeedback('Offline — could not reach the PFUMA/INOTHO API');
     } finally {
       setBusy(false);
     }
@@ -855,7 +855,7 @@ const IoTControlTab = ({ currentUser }) => {
       if (res.ok) { setFeedback('Geofence saved'); loadGeofence(ownerId); }
       else setFeedback(data.error || 'Could not save geofence');
     } catch {
-      setFeedback('Offline — could not reach the PFUMA/INGCEBO API');
+      setFeedback('Offline — could not reach the PFUMA/INOTHO API');
     } finally {
       setBusy(false);
       setTimeout(() => setFeedback(null), 3000);
@@ -1025,7 +1025,7 @@ const IoTControlTab = ({ currentUser }) => {
 // a DVS/CVSZ vet list, a ZRP roster — into existing accounts, matched by
 // national_id_number. Every write goes through POST /admin/import, which
 // is audit-logged server-side; this tab is a thin UI over that one endpoint.
-// Every livestock valuation shown anywhere in PFUMA/INGCEBO (Estimated
+// Every livestock valuation shown anywhere in PFUMA/INOTHO (Estimated
 // Market Value, Jinda's answers, the bank/insurer-facing certificates)
 // reads from the same market_rates table this tab manages. It's refreshed
 // automatically twice a month from AMA Zimbabwe's real weekly market
@@ -1070,7 +1070,7 @@ const MarketRatesTab = ({ currentUser }) => {
       setScanResult(data);
       await load();
     } catch {
-      setScanResult({ success: false, details: ['Could not reach the PFUMA/INGCEBO API.'] });
+      setScanResult({ success: false, details: ['Could not reach the PFUMA/INOTHO API.'] });
     }
     setScanning(false);
   };
@@ -1219,7 +1219,7 @@ const DataImportTab = ({ currentUser }) => {
       if (!res.ok) { setError(data.error || 'Import failed.'); setBusy(false); return; }
       setPreview(data);
       if (commit) await loadLogs();
-    } catch { setError('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { setError('Could not reach the PFUMA/INOTHO API.'); }
     setBusy(false);
   };
 
@@ -1426,7 +1426,7 @@ const AdminDashboard = ({ currentUser, onLogout }) => {
             <ShieldCheck size={18} className="text-amber-300" aria-hidden="true" />
           </div>
           <div>
-            <p className="text-white font-extrabold text-[0.9375rem] leading-none tracking-tight">PFUMA/INGCEBO Admin</p>
+            <p className="text-white font-extrabold text-[0.9375rem] leading-none tracking-tight">PFUMA/INOTHO Admin</p>
             <p className="text-white/45 text-xs font-medium mt-1">Platform oversight</p>
           </div>
         </div>

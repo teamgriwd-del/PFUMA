@@ -129,7 +129,7 @@ export default function JindaFAB({ currentUser, navRef }) {
     {
       id: 1,
       from: 'ai',
-      text: `Mwauya nei? I am Jinda, your loyal messenger. I am here to help you manage your own PFUMA/INGCEBO herd${currentUser?.role ? ` as a ${currentUser.role}` : ''}, and I know the compliance rules for cattle and goats. Ask me anything in simple terms, or tell me where you want to go. I'll only ever discuss your own animals and account — not other users' data.`,
+      text: `Mwauya nei? I am Jinda, your loyal messenger. I am here to help you manage your own PFUMA/INOTHO herd${currentUser?.role ? ` as a ${currentUser.role}` : ''}, and I know the compliance rules for cattle and goats. Ask me anything in simple terms, or tell me where you want to go. I'll only ever discuss your own animals and account — not other users' data.`,
       time: now(),
     },
   ]);
@@ -166,7 +166,7 @@ export default function JindaFAB({ currentUser, navRef }) {
   const processNLP = (text) => {
     const lowerText = text.toLowerCase();
     const role = currentUser?.role;
-    // Only covers the general-purpose replies below (greeting, what-is-PFUMA/INGCEBO,
+    // Only covers the general-purpose replies below (greeting, what-is-PFUMA/INOTHO,
     // help, valuation, herd count, theft/security, privacy guard) — legal
     // compliance requirements and disease/vaccine names stay English-only,
     // since a machine-translated mistake there could actually mislead a
@@ -183,11 +183,11 @@ export default function JindaFAB({ currentUser, navRef }) {
         : 'Salutations! How can I serve you and your herd today?';
     }
 
-    // 2. "What is PFUMA/INGCEBO" — onboarding question.
+    // 2. "What is PFUMA/INOTHO" — onboarding question.
     const asksWhatIsPfuma = /(what is pfuma|about pfuma|what does pfuma do|explain pfuma|purpose of pfuma|pfuma mean|what('?s| is) this (app|system|platform)|what does this (app|system|platform) do|pfuma chii|pfuma inoreveiko|pfuma i chii)/i.test(lowerText);
     if (asksWhatIsPfuma) {
       return sn
-        ? "PFUMA/INGCEBO i Chirongwa Chehungwaru cheZvipfuwo muZimbabwe — rekodhi yedhijitari yechimiro nehutano hwemhuka imwe neimwe, yakavakirwa kubatanidza vose vanobatanidzwa nekutengeserana kwezvipfuwo panzvimbo imwe inovimbika:\n"
+        ? "PFUMA/INOTHO i Chirongwa Chehungwaru cheZvipfuwo muZimbabwe — rekodhi yedhijitari yechimiro nehutano hwemhuka imwe neimwe, yakavakirwa kubatanidza vose vanobatanidzwa nekutengeserana kwezvipfuwo panzvimbo imwe inovimbika:\n"
           + "• Vapfuwi vanonyoresa mhuka dzavo, vachitevedzera hutano nemajekiso, uye vachiisa mhuka pakutengeswa\n"
           + "• VaVet vanosimbisa hutano hwemhuka uye vanotonga zvirwere zvinopararira\n"
           + "• Vatengesi (Suppliers) vanotengesa majekiso, mishonga nezvokudya kuvapfuwi vakanyoreswa\n"
@@ -195,14 +195,14 @@ export default function JindaFAB({ currentUser, navRef }) {
           + "• Mapurisa anosimbisa uumwe hwemhuka uye anobvumira kutengeswa kwega kwega kusati kwaitika\n\n"
           + "Mhuka imwe neimwe inowana pasipoti yedhijitari — nhamba yenzeve, mhando, nhoroondo yemajekiso — kuitira kuti kutengesa kuvimbike kubva kupurazi kusvika kumusika. Ndibvunzei nezvemhuka dzenyu, mitemo, kana kuti chinhu chiri papi mune application."
         : nd
-        ? "PFUMA/INGCEBO yiHlelo Lolwazi Lwezifuyo laseZimbabwe — irekhodi yedijithali yesimo lempilo yesifuyo ngasinye, eyakhelwe ukuhlanganisa bonke abathintekayo ekuthengiselaneni kwezifuyo endaweni eyodwa ethenjiwe:\n"
+        ? "PFUMA/INOTHO yiHlelo Lolwazi Lwezifuyo laseZimbabwe — irekhodi yedijithali yesimo lempilo yesifuyo ngasinye, eyakhelwe ukuhlanganisa bonke abathintekayo ekuthengiselaneni kwezifuyo endaweni eyodwa ethenjiwe:\n"
           + "• Abalimi babhalisa izifuyo zabo, balandelele impilo lemigomo, njalo bafake izifuyo ekuthengisweni\n"
           + "• Odokotela bezilwane bagunyaza impilo yezifuyo njalo balawula izifo ezithathelanayo\n"
           + "• Abathengisi bathengisa imigomo, amayeza lokudla kubalimi ababhalisiweyo\n"
           + "• Abathengi bahlola izifuyo eziqinisekisiweyo njalo bathenge ngokuthemba\n"
           + "• Amaphoyisa aqinisekisa ubunikazi njalo avumela ukuthengiswa kwesifuyo ngasinye kungakenzakali\n\n"
           + "Isifuyo ngasinye sithola iphasiphothi yedijithali — inombolo yendlebe, uhlobo, umlando wemigomo — ukuze ukuthengiselana kuthenjwe kusukela epulazini kuze kuyefika emakethe. Ngibuze ngezifuyo zakho, imithetho, kumbe lapho ofuna khona kuhlelo."
-        : "PFUMA/INGCEBO is Zimbabwe's Livestock Intelligence Platform — a digital identity and health record for every animal, built to connect the whole trade chain in one trusted place:\n"
+        : "PFUMA/INOTHO is Zimbabwe's Livestock Intelligence Platform — a digital identity and health record for every animal, built to connect the whole trade chain in one trusted place:\n"
           + "• Farmers register their herd, track health & vaccines, and list animals for sale\n"
           + "• Veterinarians certify animal health and manage disease outbreaks\n"
           + "• Suppliers sell vaccines, medicine and feed to registered farms\n"
@@ -218,8 +218,8 @@ export default function JindaFAB({ currentUser, navRef }) {
       return sn
         ? "Ndinogona kutaura nezvemhuka dzenyu, nyaya dzenyu, uye account yenyu chete — kwete ruzivo rwemumwe munhu. Izvi zvinochengetedza ruzivo rwemunhu wese pamusoro pePFUMA. Kana muchida kusvika kune mumwe mupfuwi, va-vet, kana mutengesi, shandisai Messenger kana zvakaiswa paMarketplace."
         : nd
-        ? "Ngingakhuluma kuphela ngezifuyo zakho, izindaba zakho, le-akhawunti yakho — hatshi ulwazi lomunye umuntu. Lokhu kuvikela ulwazi lwomuntu wonke ku-PFUMA/INGCEBO. Nxa ufuna ukufinyelela komunye umlimi, udokotela wezilwane, kumbe umthengisi, sebenzisa i-Messenger kumbe okufakwe kuMarketplace."
-        : "I can only discuss your own herd, cases, and account — not another user's private data. That keeps everyone's information protected on PFUMA/INGCEBO. If you're trying to reach another farmer, vet, or trader, use the Messenger or a public Marketplace listing instead.";
+        ? "Ngingakhuluma kuphela ngezifuyo zakho, izindaba zakho, le-akhawunti yakho — hatshi ulwazi lomunye umuntu. Lokhu kuvikela ulwazi lwomuntu wonke ku-PFUMA/INOTHO. Nxa ufuna ukufinyelela komunye umlimi, udokotela wezilwane, kumbe umthengisi, sebenzisa i-Messenger kumbe okufakwe kuMarketplace."
+        : "I can only discuss your own herd, cases, and account — not another user's private data. That keeps everyone's information protected on PFUMA/INOTHO. If you're trying to reach another farmer, vet, or trader, use the Messenger or a public Marketplace listing instead.";
     }
 
     // 4. Police-only intents.
@@ -252,7 +252,7 @@ export default function JindaFAB({ currentUser, navRef }) {
       const targetRole = detectRole(lowerText) || role;
       if (targetRole && SIGNUP_REQUIREMENTS[targetRole]) {
         return (sn ? "(Ndinokupai izvi muChirungu kuti ndisakanganise pamazita emapepa anodiwa. Kumbirai muVet kana Admin kukushandurirai kana muchida.)\n\n" : nd ? "(Ngikunika lokhu ngesiNgisi ukuze ngingaphosisi emabizweni amaphepha adingakalayo. Cela uDokotela wezilwane kumbe uMphathi ukuthi akuhumushele nxa uyafuna.)\n\n" : "")
-          + `To sign up as a ${targetRole} on PFUMA/INGCEBO, you'll need:\n${SIGNUP_REQUIREMENTS[targetRole].map(r => `• ${r}`).join('\n')}`;
+          + `To sign up as a ${targetRole} on PFUMA/INOTHO, you'll need:\n${SIGNUP_REQUIREMENTS[targetRole].map(r => `• ${r}`).join('\n')}`;
       }
       return "Every role needs a National ID plus role-specific documents (land proof for Farmers, a CVSZ number for Vets, business registration for Suppliers/Buyers). Police accounts aren't self-service — tell me which role you mean and I'll give the full list.";
     }
@@ -302,8 +302,8 @@ export default function JindaFAB({ currentUser, navRef }) {
       return sn
         ? `Bhizinesi renyu rePFUMA rinotarisira mhuka ${animals.length} pari zvino.`
         : nd
-        ? `Ibhizimusi lakho le-PFUMA/INGCEBO likhangela izifuyo ezingu-${animals.length} khathesi.`
-        : `Your PFUMA/INGCEBO enterprise currently manages ${animals.length} animals.`;
+        ? `Ibhizimusi lakho le-PFUMA/INOTHO likhangela izifuyo ezingu-${animals.length} khathesi.`
+        : `Your PFUMA/INOTHO enterprise currently manages ${animals.length} animals.`;
     }
 
     // 10. Trained navigation intents — jump to a real bottom tab where one
@@ -326,10 +326,10 @@ export default function JindaFAB({ currentUser, navRef }) {
       lowerText.includes('wenzani')
     ) {
       return sn
-        ? "Ndini Jinda. Ndinogona kukubatsirai ne:\n1. Kuongorora mutengo nemamiriro emhuka dzenyu\n2. Kutarisa nharaunda kuti mhuka dziri pachivimbo\n3. Kukutungamirirai kunzvimbo dzese dzePFUMA\n4. Kukutsanangurirai kuti PFUMA/INGCEBO chii uye kuti inobatanidza vanaani — bvunzai chete kuti \"PFUMA/INGCEBO chii?\"\n\nNdinogona kukubatsirai kuchengetedza mhuka dzenyu."
+        ? "Ndini Jinda. Ndinogona kukubatsirai ne:\n1. Kuongorora mutengo nemamiriro emhuka dzenyu\n2. Kutarisa nharaunda kuti mhuka dziri pachivimbo\n3. Kukutungamirirai kunzvimbo dzese dzePFUMA\n4. Kukutsanangurirai kuti PFUMA/INOTHO chii uye kuti inobatanidza vanaani — bvunzai chete kuti \"PFUMA/INOTHO chii?\"\n\nNdinogona kukubatsirai kuchengetedza mhuka dzenyu."
         : nd
-        ? "NginguJinda. Ngingakusiza nge:\n1. Ukuhlola inani lezifuyo zakho\n2. Ukuqapha ukuphepha kwezifuyo\n3. Ukukuqondisa kuzo zonke izigaba ze-PFUMA/INGCEBO\n4. Ukuchasisa ukuthi i-PFUMA/INGCEBO iyini lokuthi ihlanganisa obani — buza nje ukuthi \"PFUMA/INGCEBO iyini?\"\n\nNgingakusiza ukugcina izifuyo zakho ziphephile."
-        : 'I am Jinda. I can help you:\n1. Check your herd\'s value & statistics\n2. Answer livestock health & compliance questions\n3. Navigate all PFUMA/INGCEBO screens\n4. Explain what PFUMA/INGCEBO is and who it connects — just ask "what is PFUMA/INGCEBO?"';
+        ? "NginguJinda. Ngingakusiza nge:\n1. Ukuhlola inani lezifuyo zakho\n2. Ukuqapha ukuphepha kwezifuyo\n3. Ukukuqondisa kuzo zonke izigaba ze-PFUMA/INOTHO\n4. Ukuchasisa ukuthi i-PFUMA/INOTHO iyini lokuthi ihlanganisa obani — buza nje ukuthi \"PFUMA/INOTHO iyini?\"\n\nNgingakusiza ukugcina izifuyo zakho ziphephile."
+        : 'I am Jinda. I can help you:\n1. Check your herd\'s value & statistics\n2. Answer livestock health & compliance questions\n3. Navigate all PFUMA/INOTHO screens\n4. Explain what PFUMA/INOTHO is and who it connects — just ask "what is PFUMA/INOTHO?"';
     }
 
     const tipList = sn ? KNOWLEDGE.quickTipsShona : nd ? KNOWLEDGE.quickTipsNdebele : KNOWLEDGE.quickTips;

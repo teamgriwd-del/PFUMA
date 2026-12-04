@@ -1,4 +1,4 @@
-// PFUMA/INGCEBO Logic Verification Suite
+// PFUMA/INOTHO Logic Verification Suite
 // To run: node src/verify_logic.js
 
 import { diseaseDatabase } from './components/DiseaseDetection/diseaseData.js';

@@ -42,7 +42,7 @@ const UserDetailModal = ({ user, currentUser, onClose }) => {
       if (!res.ok) { window.alert('No document on file, or not authorized to view it.'); setDocBusy(null); return; }
       const blob = await res.blob();
       window.open(URL.createObjectURL(blob), '_blank');
-    } catch { window.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
     setDocBusy(null);
   };
 
@@ -138,16 +138,6 @@ const UserDetailModal = ({ user, currentUser, onClose }) => {
                 <DetailRow label="Business Registration" value={user.business_reg} />
                 <DetailRow label="Supply Categories" value={user.supply_categories} />
                 <DetailRow label="Trading Areas" value={user.trading_areas} />
-              </div>
-            </section>
-          )}
-
-          {user.institution_type && (
-            <section>
-              <h4 className="text-xs font-bold text-pfuma-green uppercase tracking-wide mb-1 pb-1 border-b border-gray-100">Institution Details</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 min-w-0">
-                <DetailRow label="Institution Type" value={user.institution_type} />
-                <DetailRow label="Registration / License No." value={user.business_reg} />
               </div>
             </section>
           )}

@@ -113,7 +113,13 @@ ADMIN_PROVISIONED_ROLES = {'Police'}
 # above — or the hidden Admin oversight role) is rejected with the same
 # generic message, so probing the API with an unexpected role value never
 # confirms whether that role even exists.
-ALLOWED_SELF_SIGNUP_ROLES = {'Farmer', 'Veterinarian', 'Supplier', 'Buyer', 'Institution'}
+ALLOWED_SELF_SIGNUP_ROLES = {'Farmer', 'Veterinarian', 'Supplier', 'Buyer'}
+
+# Roles removed from the platform. Their rows are deliberately left in the
+# database (no destructive migration), but they can't log in, and they're
+# kept out of every directory, queue and admin count.
+RETIRED_ROLES = ('Institution',)
+RETIRED_ROLES_SQL = "('" + "','".join(RETIRED_ROLES) + "')"
 
 # Stock photo used only when a Farmer skips the photo-upload step — mirrors
 # src/App.jsx's IMAGE_BY_SPECIES so web/mobile show the same fallback.
@@ -135,7 +141,7 @@ def normalize_zw_phone(raw):
     """Returns the normalized '0XXXXXXXXX' form of a Zimbabwean mobile
     number, or None if it isn't a recognized Zimbabwean mobile format.
     Landlines (province area codes, not 07x-mobile) are out of scope —
-    PFUMA/INGCEBO accounts are expected to be reachable by SMS/call for
+    PFUMA/INOTHO accounts are expected to be reachable by SMS/call for
     verification, same as the rest of the signup flow."""
     digits = re.sub(r'\D', '', raw or '')
     if digits.startswith('263'):
@@ -387,7 +393,6 @@ def ensure_schema():
     add_column_if_missing('users', 'next_of_kin_national_id', "next_of_kin_national_id VARCHAR(20)")
     add_column_if_missing('users', 'next_of_kin_relationship', "next_of_kin_relationship VARCHAR(60)")
     add_column_if_missing('users', 'next_of_kin_verification_status', "next_of_kin_verification_status ENUM('pending','verified') NOT NULL DEFAULT 'pending'")
-    add_column_if_missing('users', 'institution_type', "institution_type ENUM('Bank','Insurer','Other') NULL")
     # Senior/chief-tier Vet or Police account (Provincial Veterinary
     # Officer, DVS head, regional ZRP command, etc.) — sees nationwide
     # instead of being scoped to one region, and is who verifies an
@@ -438,33 +443,10 @@ def ensure_schema():
     except Exception as e:
         print(f"[WARNING] could not migrate role 'Retailer' -> 'Buyer': {e}")
 
-    # Widen the role ENUM to admit 'Institution' (banks/insurers verifying
-    # livestock valuation certificates as loan/policy collateral) — a pure
-    # addition, not a rename, so no data migration is needed, just the ALTER.
-    try:
-        c.execute("""
-            SELECT COLUMN_TYPE AS t FROM information_schema.columns
-            WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'role'
-        """)
-        role_col = c.fetchone()
-        if role_col and 'Institution' not in role_col['t']:
-            c.execute("ALTER TABLE users MODIFY COLUMN role ENUM('Farmer','Veterinarian','Supplier','Buyer','Police','Admin','Institution') NOT NULL")
-    except Exception as e:
-        print(f"[WARNING] could not widen role ENUM to add 'Institution': {e}")
-
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS certificate_lookups (
-          id                   INT AUTO_INCREMENT PRIMARY KEY,
-          certificate_id       INT NOT NULL,
-          institution_id       INT NOT NULL,
-          flagged_as_collateral BOOLEAN NOT NULL DEFAULT FALSE,
-          notes                VARCHAR(300),
-          created_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-          UNIQUE KEY uniq_cert_institution (certificate_id, institution_id),
-          FOREIGN KEY (certificate_id) REFERENCES valuation_certificates(id) ON DELETE CASCADE,
-          FOREIGN KEY (institution_id) REFERENCES users(id)                 ON DELETE CASCADE
-        )
-    """)
+    # The Institution role (banks/insurers) was removed from the platform on
+    # 2026-12-04. Existing databases keep the ENUM value, the institution_type
+    # column and the certificate_lookups table untouched (no destructive
+    # migration); the code no longer creates or uses any of them.
 
     c.execute("""
         CREATE TABLE IF NOT EXISTS market_rates (
@@ -789,6 +771,8 @@ def require_auth(fn):
         db.close()
         if not user:
             return jsonify({"error": "User no longer exists"}), 401
+        if user['role'] in RETIRED_ROLES:
+            return jsonify({"error": "This account type is no longer supported on PFUMA/INOTHO."}), 403
         if user['account_status'] == 'suspended':
             return jsonify({"error": "This account has been suspended.", "reason": user.get('suspension_reason')}), 403
         g.current_user = user
@@ -884,7 +868,6 @@ def public_user_view(user, requester):
             'phone': user['phone'], 'email': user['email'], 'address': user['address'],
             'farm_size_ha': user.get('farm_size_ha'), 'species_farmed': user.get('species_farmed'),
             'license_number': user.get('license_number'), 'business_reg': user.get('business_reg'),
-            'institution_type': user.get('institution_type'),
             'badge_number': user.get('badge_number'), 'station': user.get('station'),
             'jurisdiction_province': user.get('jurisdiction_province'),
             'verification_status': user.get('verification_status'),
@@ -966,7 +949,7 @@ def create_notification(c, user_id, ntype, title, message, related_user_id=None,
 # ── HEALTH CHECK ──────────────────────────────────────────────
 @app.route('/')
 def home():
-    return jsonify({"message": "PFUMA/INGCEBO API is running ✅", "version": "3.0"})
+    return jsonify({"message": "PFUMA/INOTHO API is running ✅", "version": "3.0"})
 
 
 # ── AUTHENTICATION ───────────────────────────────────────────────
@@ -1010,17 +993,12 @@ def register():
         return jsonify({"error": f"You already have a {role} account with this phone number. Log in, or sign up with a different role."}), 409
 
     password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-    institution_type = d.get('institution_type') or None
-    if institution_type and institution_type not in ('Bank', 'Insurer', 'Other'):
-        db.close(); return jsonify({"error": "institution_type must be 'Bank', 'Insurer', or 'Other'"}), 400
-
     c.execute("""
         INSERT INTO users (full_name, phone, national_id_number, email, role, org_name, province, district, address,
             farm_size_ha, species_farmed, license_number, speciality, business_reg, supply_categories,
             trading_areas, password_hash, verification_status,
-            next_of_kin_name, next_of_kin_phone, next_of_kin_national_id, next_of_kin_relationship,
-            institution_type)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s,%s,%s,%s)
+            next_of_kin_name, next_of_kin_phone, next_of_kin_national_id, next_of_kin_relationship)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s,%s,%s)
     """, (
         full_name, phone, national_id, d.get('email', ''), role,
         d.get('org_name', ''), d.get('province', ''), d.get('district', ''), d.get('address', ''),
@@ -1030,7 +1008,6 @@ def register():
         password_hash,
         d.get('next_of_kin_name', ''), d.get('next_of_kin_phone', ''),
         d.get('next_of_kin_national_id', ''), d.get('next_of_kin_relationship', ''),
-        institution_type,
     ))
     user_id = c.lastrowid
 
@@ -1070,7 +1047,8 @@ def login():
     candidates = c.fetchall()
     db.close()
     user = next(
-        (u for u in candidates if u['password_hash'] and bcrypt.checkpw(password.encode(), u['password_hash'].encode())),
+        (u for u in candidates if u['role'] not in RETIRED_ROLES
+         and u['password_hash'] and bcrypt.checkpw(password.encode(), u['password_hash'].encode())),
         None
     )
     if not user:
@@ -1100,7 +1078,7 @@ def get_verifications():
         # pending officer with no action this viewer is allowed to take.
         # Full row (minus password) — an officer needs to see everything
         # Admin sees before deciding, not just name/org/province.
-        c.execute("SELECT * FROM users WHERE verification_status=%s AND role NOT IN ('Veterinarian','Admin','Police') ORDER BY created_at ASC", (status,))
+        c.execute("SELECT * FROM users WHERE verification_status=%s AND role NOT IN ('Veterinarian','Admin','Police','Institution') ORDER BY created_at ASC", (status,))
     elif requester['role'] == 'Veterinarian' and requester['verification_status'] == 'verified':
         c.execute("SELECT * FROM users WHERE verification_status=%s AND role='Veterinarian' AND id != %s ORDER BY created_at ASC",
                    (status, requester['id']))
@@ -1300,12 +1278,8 @@ def get_users():
     # only through the clearance/verification workflow, not public search.
     if requester['role'] != 'Police':
         sql += " AND role != 'Police'"
-    # Institutions (banks/insurers) aren't part of the farmer-trading
-    # directory this endpoint serves, and shouldn't be casually browsable by
-    # any verified user — a farmer reaches a specific bank by sharing a
-    # certificate code directly, never by searching for one here.
-    if requester['role'] not in ('Police', 'Institution'):
-        sql += " AND role != 'Institution'"
+    # Retired roles (Institution) are never listed.
+    sql += f" AND role NOT IN {RETIRED_ROLES_SQL}"
     # Admin is never listed here for anyone, including other admins — the
     # hidden oversight role has its own dedicated /admin/* endpoints.
     sql += " AND role != 'Admin'"
@@ -1324,7 +1298,7 @@ def create_user():
     are not self-service). This does NOT verify the account — a single
     officer being able to unilaterally mint other verified officer accounts
     is exactly the fraud risk this closes. The account sits pending, with
-    requested_by recording who nominated them, until PFUMA/INGCEBO Admin reviews
+    requested_by recording who nominated them, until PFUMA/INOTHO Admin reviews
     and approves it via PATCH /verifications/<id> (see resolve_verification,
     which only allows Admin to resolve a Police applicant, not another
     officer)."""
@@ -1365,7 +1339,7 @@ def create_user():
     db.commit()
     user_id = c.lastrowid
     db.close()
-    return jsonify({"id": user_id, "message": "Officer nomination submitted — pending PFUMA/INGCEBO Admin approval before this account can log in."})
+    return jsonify({"id": user_id, "message": "Officer nomination submitted — pending PFUMA/INOTHO Admin approval before this account can log in."})
 
 
 @app.route('/users/<int:user_id>', methods=['GET'])
@@ -1573,7 +1547,7 @@ def get_conversation_contact(conversation_id):
 def create_conversation():
     """Starts (or, for a plain General chat, reuses) a conversation with
     another verified user. Any verified user can message any other verified
-    user directly — PFUMA/INGCEBO's roles work together, this isn't role-gated."""
+    user directly — PFUMA/INOTHO's roles work together, this isn't role-gated."""
     d = request.json or {}
     me = g.current_user['id']
     other_id = d.get('other_user_id')
@@ -2729,7 +2703,7 @@ def animal_timeline(animal_id):
         add(animal['birth_date'], 'birth', 'Born',
             f"{animal['breed'] or animal['species']}"
             + (f" · birth weight {animal['birth_weight']}kg" if animal['birth_weight'] else ''))
-        add(animal['created_at'], 'registration', 'Registered on PFUMA/INGCEBO',
+        add(animal['created_at'], 'registration', 'Registered on PFUMA/INOTHO',
             f"Digital identity created"
             + (f" · ear tag {animal['tag_id']}" if animal['tag_id'] else '')
             + (f" · brand {animal['brand_id']}" if animal['brand_id'] else ''),
@@ -2818,7 +2792,7 @@ def animal_timeline(animal_id):
         for a in c.fetchall():
             add(a['created_at'], 'compliance',
                 f"{compliance_labels.get(a['action'], a['action'])} — {a['vaccine_name']}",
-                a['notes'] or '', actor=a['actor_name'] or 'PFUMA/INGCEBO (automatic)')
+                a['notes'] or '', actor=a['actor_name'] or 'PFUMA/INOTHO (automatic)')
 
         # ── Market ──
         c.execute("""SELECT * FROM marketplace_listings WHERE animal_id = %s""", (animal_id,))
@@ -3629,7 +3603,7 @@ def update_clearance_details(clearance_id):
 def sign_clearance(clearance_id):
     """One shared endpoint for every Part D signature line — role picks which
     column gets written and who's allowed to write it. Buyer signatures are
-    seller-uploaded too (a buyer without their own PFUMA/INGCEBO account still signs
+    seller-uploaded too (a buyer without their own PFUMA/INOTHO account still signs
     in person, on the seller's device, exactly as they would on paper)."""
     role = (request.form.get('role') or '').strip().lower()
     if role not in ('seller', 'vet', 'buyer'):
@@ -4014,7 +3988,7 @@ def accept_bid(listing_id, bid_id):
 
     # Both sides of the sale get a real notification, each carrying the
     # other party's user id so the frontend can drop them straight into a
-    # PFUMA/INGCEBO Messenger conversation instead of just showing text.
+    # PFUMA/INOTHO Messenger conversation instead of just showing text.
     c.execute("SELECT full_name FROM users WHERE id=%s", (bid['bidder_id'],))
     buyer_name = (c.fetchone() or {}).get('full_name', 'The buyer')
     create_notification(
@@ -4152,7 +4126,7 @@ def issue_valuation_certificate(animal_id):
 @app.route('/verify/certificate/<code>', methods=['GET'])
 def verify_certificate(code):
     """No-auth by design — a bank/insurer loan officer checks this without
-    needing a PFUMA/INGCEBO account. Returns only what's needed to independently
+    needing a PFUMA/INOTHO account. Returns only what's needed to independently
     confirm the certificate, not the owner's private account details."""
     db = get_db()
     c = db.cursor()
@@ -4169,111 +4143,9 @@ def verify_certificate(code):
     if not row:
         db.close()
         return jsonify({"valid": False, "error": "No certificate found for this code"}), 404
-    # Whether ANY institution has flagged this certificate as held collateral
-    # — surfaced as a plain boolean, never which institution, so one lender's
-    # book is never visible to another.
-    c.execute("SELECT COUNT(*) AS n FROM certificate_lookups WHERE certificate_id=%s AND flagged_as_collateral=TRUE", (row['certificate_id'],))
-    row['already_pledged'] = c.fetchone()['n'] > 0
     db.close()
     row['valid'] = True
     return jsonify(row)
-
-
-# ── INSTITUTION (Bank/Insurer certificate ledger) ────────────────
-@app.route('/institution/certificates/<code>', methods=['GET'])
-@require_auth
-@require_role('Institution')
-@require_verified
-def institution_lookup_certificate(code):
-    """Same lookup as the public verify_certificate(), but tied to the
-    institution's own account: records a certificate_lookups row so it
-    shows up in their ledger (GET /institution/certificates/mine), and is
-    the prerequisite for flagging it as held collateral below."""
-    db = get_db()
-    c = db.cursor()
-    c.execute("""
-        SELECT vc.id AS certificate_id, vc.estimated_value, vc.created_at,
-               a.id AS animal_id, a.name, a.species, a.breed, a.tag_id,
-               u.full_name AS owner_name
-        FROM valuation_certificates vc
-        JOIN animals a ON vc.animal_id = a.id
-        JOIN users u ON a.owner_id = u.id
-        WHERE vc.verification_code = %s
-    """, (code,))
-    row = c.fetchone()
-    if not row:
-        db.close()
-        return jsonify({"valid": False, "error": "No certificate found for this code"}), 404
-
-    c.execute("""
-        INSERT INTO certificate_lookups (certificate_id, institution_id)
-        VALUES (%s,%s)
-        ON DUPLICATE KEY UPDATE certificate_id = certificate_id
-    """, (row['certificate_id'], g.current_user['id']))
-
-    c.execute("SELECT COUNT(*) AS n FROM certificate_lookups WHERE certificate_id=%s AND flagged_as_collateral=TRUE", (row['certificate_id'],))
-    row['already_pledged'] = c.fetchone()['n'] > 0
-    c.execute("SELECT flagged_as_collateral FROM certificate_lookups WHERE certificate_id=%s AND institution_id=%s", (row['certificate_id'], g.current_user['id']))
-    row['flagged_by_me'] = bool(c.fetchone()['flagged_as_collateral'])
-    db.commit()
-    db.close()
-    row['valid'] = True
-    return jsonify(row)
-
-
-@app.route('/institution/certificates/<code>/flag', methods=['POST'])
-@require_auth
-@require_role('Institution')
-@require_verified
-def institution_flag_certificate(code):
-    """Marks a certificate as held collateral by this institution. Requires
-    having looked it up first (institution_lookup_certificate above) — same
-    order a real check-then-pledge workflow follows, and it means the
-    certificate_lookups row this updates is guaranteed to already exist."""
-    d = request.json or {}
-    db = get_db()
-    c = db.cursor()
-    c.execute("SELECT id FROM valuation_certificates WHERE verification_code=%s", (code,))
-    cert = c.fetchone()
-    if not cert:
-        db.close(); return jsonify({"error": "No certificate found for this code"}), 404
-    c.execute("""
-        UPDATE certificate_lookups SET flagged_as_collateral=TRUE, notes=%s
-        WHERE certificate_id=%s AND institution_id=%s
-    """, ((d.get('notes') or '').strip() or None, cert['id'], g.current_user['id']))
-    if c.rowcount == 0:
-        db.close(); return jsonify({"error": "Look up this certificate before flagging it"}), 409
-    db.commit()
-    db.close()
-    return jsonify({"message": "Certificate flagged as held collateral ✅"})
-
-
-@app.route('/institution/certificates/mine', methods=['GET'])
-@require_auth
-@require_role('Institution')
-def institution_certificate_ledger():
-    db = get_db()
-    c = db.cursor()
-    c.execute("""
-        SELECT cl.flagged_as_collateral, cl.notes, cl.created_at AS looked_up_at,
-               vc.estimated_value, vc.verification_code, vc.created_at AS issued_at,
-               a.id AS animal_id, a.name AS animal_name, a.species, a.breed,
-               u.full_name AS owner_name
-        FROM certificate_lookups cl
-        JOIN valuation_certificates vc ON cl.certificate_id = vc.id
-        JOIN animals a ON vc.animal_id = a.id
-        JOIN users u ON a.owner_id = u.id
-        WHERE cl.institution_id = %s
-        ORDER BY cl.created_at DESC
-    """, (g.current_user['id'],))
-    rows = c.fetchall()
-    db.close()
-    # MySQL returns a BOOLEAN column as 0/1, not a JSON boolean — cast so the
-    # frontend can use it directly in a `{cond && <Badge/>}` render without a
-    # `0 && ...` falling through and printing a literal "0".
-    for r in rows:
-        r['flagged_as_collateral'] = bool(r['flagged_as_collateral'])
-    return jsonify(rows)
 
 
 # ── BUYER "MY PURCHASES" ─────────────────────────────────────────
@@ -5204,7 +5076,7 @@ def search_feed():
 # lookup table: it computes what THIS animal actually needs (species +
 # live weight + age → daily protein/energy target, standard maintenance
 # formulas scaled by growth stage) and prices a chosen ration against real
-# PFUMA/INGCEBO Marketplace listings, not generic numbers.
+# PFUMA/INOTHO Marketplace listings, not generic numbers.
 RATION_SUPPORTED_SPECIES = {'Cattle', 'Goat'}
 
 # Maintenance requirement coefficients per kg^0.75 of live weight.
@@ -5305,7 +5177,7 @@ def feed_requirements():
 @app.route('/feed/prices', methods=['GET'])
 def feed_prices():
     """Feed reference data enriched with live Marketplace pricing, so a
-    farmer sees what each feed actually costs from real PFUMA/INGCEBO suppliers
+    farmer sees what each feed actually costs from real PFUMA/INOTHO suppliers
     right now, not just its nutrient content."""
     db = get_db()
     c = db.cursor()
@@ -5543,7 +5415,7 @@ def feed_formulate():
 
     if not priced:
         return jsonify({**base, "feasible": False,
-            "message": "No feeds have a live PFUMA/INGCEBO supplier price right now — ask a Supplier to list one, or build the ration manually below."})
+            "message": "No feeds have a live PFUMA/INOTHO supplier price right now — ask a Supplier to list one, or build the ration manually below."})
 
     best = _least_cost_formulate(animal['species'], target_protein_g, target_energy_mj, priced)
     if not best:
@@ -5574,7 +5446,7 @@ def feed_formulate():
 # feed balanced", it's "will my herd survive the dry season before the
 # rains come back". This sizes that: total dry-matter tonnage the whole
 # herd needs to get through N months, and what that costs at real
-# PFUMA/INGCEBO feed listings, so a farmer can start sourcing before the
+# PFUMA/INOTHO feed listings, so a farmer can start sourcing before the
 # veld runs out rather than after animals start losing condition.
 # %BW/day dry-matter intake standard for grazing ruminants on
 # maintenance rations (small ruminants eat proportionally more per kg
@@ -5736,8 +5608,8 @@ def get_cases():
 # ── USER RATINGS (trust between trading parties) ──────────────────
 # A rating can only be left for a real, completed deal the rater was a
 # party to — never an open review box — so every star traces back to a
-# sale/order/visit/transfer the platform itself recorded. Police, Admin and
-# Institution are never rated: they're regulators/overseers, and letting
+# sale/order/visit/transfer the platform itself recorded. Police and Admin
+# are never rated: they're regulators/overseers, and letting
 # the people they clear or block rate them would invite revenge ratings.
 RATEABLE_ROLES = ('Farmer', 'Buyer', 'Supplier', 'Veterinarian')
 RATING_WINDOW_DAYS = 30
@@ -5927,7 +5799,7 @@ def get_user_ratings(user_id):
     c.execute("SELECT id, role, verification_status, created_at FROM users WHERE id=%s", (user_id,))
     user = c.fetchone()
     # Non-rateable roles 404 exactly like a missing user, so this endpoint
-    # can't be used to discover Police/Admin/Institution accounts.
+    # can't be used to discover Police/Admin accounts.
     if not user or user['role'] not in RATEABLE_ROLES:
         db.close()
         return jsonify({"error": "Not found"}), 404
@@ -6358,7 +6230,7 @@ def admin_trends():
     db = get_db()
     c = db.cursor()
 
-    c.execute("SELECT role, COUNT(*) AS total FROM users WHERE role != 'Admin' GROUP BY role")
+    c.execute("SELECT role, COUNT(*) AS total FROM users WHERE role NOT IN ('Admin','Institution') GROUP BY role")
     users_by_role = c.fetchall()
 
     c.execute("SELECT COUNT(*) AS total FROM animals")
@@ -6378,7 +6250,7 @@ def admin_trends():
 
     c.execute("""
         SELECT YEARWEEK(created_at, 3) AS yw, MIN(DATE(created_at)) AS week_start, COUNT(*) AS signups
-        FROM users WHERE role != 'Admin' AND created_at >= DATE_SUB(NOW(), INTERVAL 8 WEEK)
+        FROM users WHERE role NOT IN ('Admin','Institution') AND created_at >= DATE_SUB(NOW(), INTERVAL 8 WEEK)
         GROUP BY yw ORDER BY yw ASC
     """)
     signups_per_week = [{"week": r['week_start'].strftime('%b %d'), "signups": r['signups']} for r in c.fetchall()]
@@ -6410,7 +6282,7 @@ def admin_activity():
     db = get_db()
     c = db.cursor()
 
-    c.execute("SELECT id, full_name, role, created_at FROM users WHERE role != 'Admin' ORDER BY created_at DESC LIMIT 20")
+    c.execute("SELECT id, full_name, role, created_at FROM users WHERE role NOT IN ('Admin','Institution') ORDER BY created_at DESC LIMIT 20")
     signups = [{"type": "signup", "id": r['id'], "at": r['created_at'], "text": f"{r['full_name']} joined as {r['role']}"} for r in c.fetchall()]
 
     c.execute("""

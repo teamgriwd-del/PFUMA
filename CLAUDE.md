@@ -1,8 +1,8 @@
-# PFUMA/INGCEBO — project rules for AI assistants
+# PFUMA/INOTHO — project rules for AI assistants
 
 ## No hardware. Ever.
 
-PFUMA/INGCEBO is a **software-only platform** (web app, mobile app, backend). There is no
+PFUMA/INOTHO is a **software-only platform** (web app, mobile app, backend). There is no
 hardware in the product: no IoT, no collars, no base stations, no sensors, no GPS/LoRa tracking,
 no ear-tag readers.
 

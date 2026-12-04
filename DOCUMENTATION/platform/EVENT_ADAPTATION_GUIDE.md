@@ -1,6 +1,6 @@
 # Event Adaptation Guide
 
-This is the practical how-to for taking PFUMA/INGCEBO to an event other than the Zimbabwe
+This is the practical how-to for taking PFUMA/INOTHO to an event other than the Zimbabwe
 Agricultural Show — e.g. a POTRAZ innovation/ICT competition, a different agriculture expo, or a
 general innovation-drive pitch. The product does not change per event; only the framing does.
 
@@ -35,7 +35,7 @@ Pick the problem framing that matches who's judging:
 
 ### 2. The name and tagline
 "Built for the Zimbabwe Agricultural Show" should not appear in materials for a different event.
-Use: *"PFUMA/INGCEBO — a verified digital asset-record platform, built and proven on Zimbabwe's
+Use: *"PFUMA/INOTHO — a verified digital asset-record platform, built and proven on Zimbabwe's
 livestock economy."* This is honest (it *was* built for livestock, first shown at the agric show)
 without limiting how it's read.
 
@@ -61,7 +61,7 @@ agric-show-specific. When adapting it for a new event:
   the live VPS URL) before it asks about smartphone penetration.
 
 ### 5. What NOT to claim, regardless of event
-- PFUMA/INGCEBO is software only. Never include hardware or IoT in any event material.
+- PFUMA/INOTHO is software only. Never include hardware or IoT in any event material.
 - Do not claim the legal compliance mapping is lawyer-certified — it is researched and cited, say
   exactly that if asked.
 - Do not imply the Zimbabwean Acts cited apply outside Zimbabwe or outside livestock if pitching a

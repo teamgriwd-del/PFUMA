@@ -59,7 +59,7 @@ export const TrustProfileModal = ({ userId, name, currentUser, onClose }) => {
       const res = await fetch(`${API}/users/${userId}/ratings`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
       if (res.ok) setData(await res.json());
       else setError('Ratings are not available for this account.');
-    } catch { setError('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { setError('Could not reach the PFUMA/INOTHO API.'); }
   }, [userId, currentUser.token]);
 
   useEffect(() => { load(); }, [load]);
@@ -84,7 +84,7 @@ export const TrustProfileModal = ({ userId, name, currentUser, onClose }) => {
         <div className="sticky top-0 bg-white border-b border-gray-100 px-5 py-4 flex items-center justify-between gap-2 z-10">
           <div className="min-w-0">
             <h3 className="text-sm font-bold text-gray-900 truncate">{isSelf ? 'Your trust profile' : name}</h3>
-            <p className="text-xs text-gray-400 font-medium">Ratings come only from completed deals on PFUMA/INGCEBO</p>
+            <p className="text-xs text-gray-400 font-medium">Ratings come only from completed deals on PFUMA/INOTHO</p>
           </div>
           <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-700 transition shrink-0" aria-label="Close"><X size={18} /></button>
         </div>
@@ -212,7 +212,7 @@ export const RatingsDashboardCard = ({ currentUser }) => {
       });
       if (!res.ok) setError((await res.json()).error || 'Could not save your rating.');
       await load();
-    } catch { setError('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { setError('Could not reach the PFUMA/INOTHO API.'); }
     setBusyKey(null);
   };
 

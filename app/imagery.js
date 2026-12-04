@@ -1,4 +1,4 @@
-// ── PFUMA/INGCEBO imagery (native) ──────────────────────────────────────────────────
+// ── PFUMA/INOTHO imagery (native) ──────────────────────────────────────────────────
 // Mirrors src/theme/imagery.js on web so both apps open on the same
 // photograph per role — same Unsplash CDN ids, same crop/quality defaults.
 
@@ -32,7 +32,7 @@ export const speciesPhoto = (species, opts) => photo(SPECIES_PHOTO[species] || '
 
 export const ROLE_HERO = {
   Farmer: 'cattleGolden', Veterinarian: 'cattleCloseup', Supplier: 'harvestHandshake',
-  Buyer: 'cattleField', Police: 'barnPasture', Institution: 'cropRows', Admin: 'cattleGolden',
+  Buyer: 'cattleField', Police: 'barnPasture', Admin: 'cattleGolden',
 };
 
 export const roleHero = (role, opts) => photo(ROLE_HERO[role] || 'cattleGolden', opts);

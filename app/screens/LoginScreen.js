@@ -139,7 +139,7 @@ export default function LoginScreen({ onLogin }) {
       if (!res.ok) { setAuthError(data.error || 'Login failed.'); return; }
       onLogin(userFromApi(data.user, data.token));
     } catch {
-      setAuthError('Could not reach the PFUMA/INGCEBO API. Check that Flask is running and API in config.js points to your PC\'s IP.');
+      setAuthError('Could not reach the PFUMA/INOTHO API. Check that Flask is running and API in config.js points to your PC\'s IP.');
     } finally {
       setAuthBusy(false);
     }
@@ -170,7 +170,7 @@ export default function LoginScreen({ onLogin }) {
       if (!res.ok) { setAuthError(data.error || 'Registration failed.'); return; }
       onLogin(userFromApi(data.user, data.token));
     } catch {
-      setAuthError('Could not reach the PFUMA/INGCEBO API. Check that Flask is running and API in config.js points to your PC\'s IP.');
+      setAuthError('Could not reach the PFUMA/INOTHO API. Check that Flask is running and API in config.js points to your PC\'s IP.');
     } finally {
       setAuthBusy(false);
     }
@@ -194,7 +194,7 @@ export default function LoginScreen({ onLogin }) {
   const renderStep0 = () => (
     <View>
       <Text style={styles.stepTitle}>Choose Your Role</Text>
-      <Text style={styles.stepSub}>Your role determines what you can see and do on PFUMA/INGCEBO.</Text>
+      <Text style={styles.stepSub}>Your role determines what you can see and do on PFUMA/INOTHO.</Text>
       <View style={styles.roleGrid}>
         {ROLES.map(r => (
           <TouchableOpacity key={r.name} activeOpacity={0.8}
@@ -236,7 +236,7 @@ export default function LoginScreen({ onLogin }) {
       {!!form.password && !!form.confirmPassword && form.password !== form.confirmPassword && (
         <Text style={{ color: COLORS.danger, fontSize: 11, fontFamily: FONTS.bold, marginBottom: 10 }}>Passwords don't match.</Text>
       )}
-      <View style={styles.infoBox}><Text style={styles.infoText}>Your phone number lets farmers, vets, and suppliers find and contact you directly in the PFUMA/INGCEBO directory.</Text></View>
+      <View style={styles.infoBox}><Text style={styles.infoText}>Your phone number lets farmers, vets, and suppliers find and contact you directly in the PFUMA/INOTHO directory.</Text></View>
     </View>
   );
 
@@ -329,7 +329,7 @@ export default function LoginScreen({ onLogin }) {
   const renderStep4 = () => (
     <View>
       <Text style={styles.stepTitle}>Confirm Your Identity</Text>
-      <Text style={styles.stepSub}>Review before creating your PFUMA/INGCEBO Digital ID.</Text>
+      <Text style={styles.stepSub}>Review before creating your PFUMA/INOTHO Digital ID.</Text>
       <View style={[styles.confirmCard, { borderLeftColor: role.color }]}>
         <View style={[styles.roleBadge, { backgroundColor: role.color }]}>
           <role.icon size={13} color="#fff" />
@@ -349,7 +349,7 @@ export default function LoginScreen({ onLogin }) {
           </View>
         ))}
       </View>
-      <View style={styles.infoBox}><Text style={styles.infoText}>Your profile will be visible in the PFUMA/INGCEBO stakeholder directory. Others can search for you by name, organisation, or province.</Text></View>
+      <View style={styles.infoBox}><Text style={styles.infoText}>Your profile will be visible in the PFUMA/INOTHO stakeholder directory. Others can search for you by name, organisation, or province.</Text></View>
     </View>
   );
 
@@ -367,7 +367,7 @@ export default function LoginScreen({ onLogin }) {
           <View style={styles.headerTop}>
             <Image source={pfumaMark} style={styles.logoBox} />
             <View style={{ flex:1 }}>
-              <Text style={styles.appName}>PFUMA/INGCEBO</Text>
+              <Text style={styles.appName}>PFUMA/INOTHO</Text>
               <Text style={styles.appTagline}>Zimbabwe's Livestock Intelligence Platform</Text>
             </View>
           </View>
@@ -388,7 +388,7 @@ export default function LoginScreen({ onLogin }) {
           {mode === 'login' ? (
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.cardTitle}>Welcome Back</Text>
-              <Text style={styles.cardSub}>Sign in with your phone number and password. Your role comes from your verified PFUMA/INGCEBO account.</Text>
+              <Text style={styles.cardSub}>Sign in with your phone number and password. Your role comes from your verified PFUMA/INOTHO account.</Text>
               <Text style={styles.label}>Phone Number *</Text>
               <InputField icon={Phone} placeholder="+263 77 123 4567" value={loginPhone} onChangeText={setLoginPhone} keyboardType="phone-pad" />
               <Text style={styles.label}>Password *</Text>
@@ -404,7 +404,7 @@ export default function LoginScreen({ onLogin }) {
                 {!authBusy && <ArrowRight size={16} color="#fff" />}
               </TouchableOpacity>
               <TouchableOpacity onPress={() => { setMode('register'); setStep(0); setAuthError(''); }} style={styles.switchLink}>
-                <Text style={styles.switchText}>New to PFUMA/INGCEBO? <Text style={{ color:COLORS.primary, fontFamily: FONTS.extrabold }}>Create Digital ID</Text></Text>
+                <Text style={styles.switchText}>New to PFUMA/INOTHO? <Text style={{ color:COLORS.primary, fontFamily: FONTS.extrabold }}>Create Digital ID</Text></Text>
               </TouchableOpacity>
             </ScrollView>
           ) : (

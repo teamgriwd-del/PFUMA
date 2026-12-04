@@ -231,8 +231,8 @@ export default function VetMessengerScreen({ currentUser, route }) {
 
         {/* Header */}
         <View style={s.header}>
-          <Text style={s.headerSub}>PFUMA/INGCEBO</Text>
-          <Text style={s.headerTitle}>PFUMA/INGCEBO Messenger</Text>
+          <Text style={s.headerSub}>PFUMA/INOTHO</Text>
+          <Text style={s.headerTitle}>PFUMA/INOTHO Messenger</Text>
           <Text style={s.headerDesc}>Chat with vets, suppliers, farmers & buyers across Zimbabwe</Text>
         </View>
 
@@ -280,7 +280,7 @@ export default function VetMessengerScreen({ currentUser, route }) {
             <ActivityIndicator color={COLORS.primary} style={{ marginVertical: 24 }} />
           ) : directory.length === 0 ? (
             <Text style={{ color: COLORS.muted, fontStyle: 'italic', textAlign: 'center', paddingVertical: 24 }}>
-              No other verified PFUMA/INGCEBO users found yet.
+              No other verified PFUMA/INOTHO users found yet.
             </Text>
           ) : groups.map(g => g.contacts.length === 0 ? null : (
             <View key={g.type}>
@@ -298,7 +298,7 @@ export default function VetMessengerScreen({ currentUser, route }) {
           <View style={s.infoPanel}>
             <View style={s.infoTitleRow}>
               <ShieldCheck size={15} color={COLORS.primary} />
-              <Text style={s.infoTitle}>How PFUMA/INGCEBO Messenger Works</Text>
+              <Text style={s.infoTitle}>How PFUMA/INOTHO Messenger Works</Text>
             </View>
             {[
               { icon: ClipboardList, text: 'Pick anyone on the platform — a vet, supplier, fellow farmer, or buyer' },

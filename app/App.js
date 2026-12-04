@@ -13,7 +13,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import {
   Home, Users, ShoppingCart, Wheat, MessageSquare,
-  User, ClipboardList, Package, Store, Shield, Radio, Landmark,
+  User, ClipboardList, Package, Store, Shield, Radio,
 } from 'lucide-react-native';
 import { COLORS, FONTS } from './config';
 
@@ -31,7 +31,6 @@ import ComplianceScreen        from './screens/ComplianceScreen';
 import DiseaseDetectionScreen  from './screens/DiseaseDetectionScreen';
 import CooperativeScreen       from './screens/CooperativeScreen';
 import PoliceScreen            from './screens/PoliceScreen';
-import InstitutionScreen       from './screens/InstitutionScreen';
 import VetComplianceScreen     from './screens/VetComplianceScreen';
 import SupplierStockScreen     from './screens/SupplierStockScreen';
 import TradingJournalScreen    from './screens/TradingJournalScreen';
@@ -72,11 +71,6 @@ const ROLE_TABS = {
   Police: [
     { name: 'Dashboard', icon: Shield,        label: 'Home',    screen: PoliceScreen },
     { name: 'Market',    icon: ShoppingCart,  label: 'Market',  screen: MarketplaceScreen },
-    { name: 'Vet',       icon: MessageSquare, label: 'Chat',      screen: VetMessengerScreen },
-    { name: 'Profile',   icon: User,          label: 'Profile', screen: ProfileScreen },
-  ],
-  Institution: [
-    { name: 'Dashboard', icon: Landmark,      label: 'Home',    screen: InstitutionScreen },
     { name: 'Vet',       icon: MessageSquare, label: 'Chat',      screen: VetMessengerScreen },
     { name: 'Profile',   icon: User,          label: 'Profile', screen: ProfileScreen },
   ],
@@ -126,7 +120,7 @@ const HIDDEN_TABS = {
 const ROLE_COLORS = {
   Farmer: COLORS.primary, Veterinarian: COLORS.teal,
   Supplier: '#8E450E',    Buyer: COLORS.purple,
-  Police: COLORS.danger,  Institution: '#465032',
+  Police: COLORS.danger,
 };
 
 // ── Tab icon: pill highlight on active, clean spacing ──────────────────────

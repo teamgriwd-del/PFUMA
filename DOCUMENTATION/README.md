@@ -1,10 +1,10 @@
-# PFUMA/INGCEBO — Documentation
+# PFUMA/INOTHO — Documentation
 
 Everything in the project that isn't application code lives here, grouped by topic. The project
 root holds the code (`src/`, `app/`, `app-webview/`, `backend/`, `public/`), its build/config
 files, `run_project.bat`, and the main `README.md`.
 
-> **Scope: PFUMA/INGCEBO is software only.** There is no hardware or IoT in the product. Don't
+> **Scope: PFUMA/INOTHO is software only.** There is no hardware or IoT in the product. Don't
 > mention, pitch or budget hardware in any document. Old hardware files still in the repo are
 > legacy and out of scope; see the root `CLAUDE.md`.
 
@@ -14,6 +14,7 @@ files, `run_project.bat`, and the main `README.md`.
 |---|---|
 | [`platform/`](platform/) | Event-neutral platform docs — the reusable core for any expo/competition (read order below). |
 | [`agric-show-2026/`](agric-show-2026/) | Zimbabwe Agricultural Show 2026 material: `PITCH_GUIDE.md`, `IMPACT_AND_COMPLIANCE.md`, the ZAS2026 deck, analogy sheet, technical impact dossier. |
+| [`pitch-debriefs/`](pitch-debriefs/) | Post-mortems of pitches actually delivered, and the master pitch content bank built from them. Event-neutral and cumulative — **read this before building any new deck**. |
 | [`business-and-funding/`](business-and-funding/) | Funding and procurement papers, including the TelOne commercialisation request. New files here are git-ignored because they are internal. |
 | [`posters-and-diagrams/`](posters-and-diagrams/) | The technical and public posters: HTML sources, PNG previews, final PDFs, and the Python scripts that generate them. |
 | [`compliance-research/`](compliance-research/) | Cited Zimbabwean livestock-law research (`laws/`, `species/`, signup verification requirements). Not legal advice. |
@@ -25,7 +26,7 @@ files, `run_project.bat`, and the main `README.md`.
 
 ## Platform docs — read in this order
 
-1. **[PLATFORM_OVERVIEW.md](platform/PLATFORM_OVERVIEW.md)** — what PFUMA/INGCEBO is, the problem it
+1. **[PLATFORM_OVERVIEW.md](platform/PLATFORM_OVERVIEW.md)** — what PFUMA/INOTHO is, the problem it
    solves, and current build status.
 2. **[FEATURES_AND_ROLES.md](platform/FEATURES_AND_ROLES.md)** — every role, every feature, and how
    they connect.
@@ -37,7 +38,7 @@ files, `run_project.bat`, and the main `README.md`.
    a *different* expo or competition: what to re-skin per event, what never changes, and a worked
    POTRAZ-style example.
 
-**Why `platform/` exists:** PFUMA/INGCEBO was built for the Zimbabwe Agricultural Show, but the
+**Why `platform/` exists:** PFUMA/INOTHO was built for the Zimbabwe Agricultural Show, but the
 platform itself — verified digital livestock records, role-gated marketplace clearance, AI
 assistant, compliance engine — isn't agric-show-specific. It's being positioned for reuse at other
 expos and innovation competitions, so `platform/` is the neutral version and `agric-show-2026/` is

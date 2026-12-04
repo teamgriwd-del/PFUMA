@@ -170,10 +170,10 @@ const StakeholderMap = () => (
   <View style={s.smCard}>
     <View style={s.smTitleRow}>
       <Globe size={15} color={COLORS.primary} />
-      <Text style={s.smTitle}>How PFUMA/INGCEBO Connects Everyone</Text>
+      <Text style={s.smTitle}>How PFUMA/INOTHO Connects Everyone</Text>
     </View>
     <Text style={s.smDesc}>
-      PFUMA/INGCEBO is a four-stakeholder ecosystem. Every role plays a specific part — here's how they all connect.
+      PFUMA/INOTHO is a four-stakeholder ecosystem. Every role plays a specific part — here's how they all connect.
     </Text>
     {[
       { icon: Sprout,      role: 'Farmer',       color: COLORS.light,  text: COLORS.primary, desc: 'Registers animals, tracks health, orders medicines, lists livestock for sale.' },
@@ -369,7 +369,7 @@ function FarmerDashboard({ currentUser, navigation }) {
 
       {/* Role explanation */}
       <View style={s.panel}>
-        <Text style={{ fontSize: 10, fontFamily: FONTS.extrabold, color: COLORS.sprout, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Your Role on PFUMA/INGCEBO</Text>
+        <Text style={{ fontSize: 10, fontFamily: FONTS.extrabold, color: COLORS.sprout, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Your Role on PFUMA/INOTHO</Text>
         <Text style={{ fontSize: 14, fontFamily: FONTS.extrabold, color: COLORS.textDark, marginBottom: 6 }}>You are the heart of the herd</Text>
         <Text style={{ fontSize: 12, color: COLORS.mutedDark, lineHeight: 18, marginBottom: 10 }}>
           Register your animals, track their health, and reorder medicine before stocks run low. When ready, list animals on the Marketplace — a DVS vet certifies them so buyers across Zimbabwe can bid with confidence.
@@ -454,7 +454,7 @@ function FarmerDashboard({ currentUser, navigation }) {
       <SectionLabel icon={Tag}>SELL YOUR ANIMALS</SectionLabel>
       <View style={s.panel}>
         <Text style={s.panelDesc}>
-          Toggle any animal to list it on the PFUMA/INGCEBO Marketplace. Buyers and livestock buyers will immediately see it.
+          Toggle any animal to list it on the PFUMA/INOTHO Marketplace. Buyers and livestock buyers will immediately see it.
         </Text>
         {localAnimals.length === 0 ? (
           <View style={s.emptyInner}>
@@ -529,7 +529,7 @@ function FarmerDashboard({ currentUser, navigation }) {
       {/* Farmers Near You */}
       <SectionLabel icon={Users}>FARMERS NEAR YOU</SectionLabel>
       <View style={s.panel}>
-        <Text style={s.panelDesc}>Connect with other PFUMA/INGCEBO farmers to swap tips, feed, or breeding stock.</Text>
+        <Text style={s.panelDesc}>Connect with other PFUMA/INOTHO farmers to swap tips, feed, or breeding stock.</Text>
         {nearbyFarmers.length === 0 ? (
           <View style={s.emptyInner}>
             <Text style={s.emptyInnerText}>No other registered farmers nearby yet</Text>
@@ -623,7 +623,7 @@ function VeterinarianDashboard({ currentUser, navigation }) {
       setReportFeedback('Submitted for verification — a national-tier officer must confirm it before farmers are notified.');
       setTimeout(() => setReportFeedback(''), 6000);
       await loadVetData();
-    } catch { Alert.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { Alert.alert('Could not reach the PFUMA/INOTHO API.'); }
     setReportBusy(false);
   };
 
@@ -636,7 +636,7 @@ function VeterinarianDashboard({ currentUser, navigation }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { Alert.alert('Could not update this report', data.error || 'Try again.'); setVerifyBusyId(null); return; }
       await loadVetData();
-    } catch { Alert.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { Alert.alert('Could not reach the PFUMA/INOTHO API.'); }
     setVerifyBusyId(null);
   };
 
@@ -662,7 +662,7 @@ function VeterinarianDashboard({ currentUser, navigation }) {
       setBroadcastForm({ title: '', message: '', district: '' });
       setBroadcastFeedback(`Sent to ${data.notified_count ?? 0} farmer(s).`);
       setTimeout(() => setBroadcastFeedback(''), 5000);
-    } catch { Alert.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { Alert.alert('Could not reach the PFUMA/INOTHO API.'); }
     setBroadcastBusy(false);
   };
 
@@ -950,10 +950,10 @@ function SupplierDashboard({ currentUser, navigation }) {
 
       {/* Role explanation */}
       <View style={s.panel}>
-        <Text style={{ fontSize: 10, fontFamily: FONTS.extrabold, color: COLORS.gold, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Your Role on PFUMA/INGCEBO</Text>
+        <Text style={{ fontSize: 10, fontFamily: FONTS.extrabold, color: COLORS.gold, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Your Role on PFUMA/INOTHO</Text>
         <Text style={{ fontSize: 14, fontFamily: FONTS.extrabold, color: COLORS.textDark, marginBottom: 6 }}>You are a veterinary medicine & vaccine distributor</Text>
         <Text style={{ fontSize: 12, color: COLORS.mutedDark, lineHeight: 18, marginBottom: 10 }}>
-          Farmers across Zimbabwe register on PFUMA/INGCEBO to manage herd health. When they run low on vaccines or medicines, they contact you through the platform. You fulfill the order and dispatch to the farm.
+          Farmers across Zimbabwe register on PFUMA/INOTHO to manage herd health. When they run low on vaccines or medicines, they contact you through the platform. You fulfill the order and dispatch to the farm.
         </Text>
         <View style={s.flowRow}>
           <Sprout size={16} color={COLORS.gold} />
@@ -1106,10 +1106,10 @@ function BuyerDashboard({ currentUser, navigation }) {
 
       {/* Role explanation */}
       <View style={s.panel}>
-        <Text style={{ fontSize: 10, fontFamily: FONTS.extrabold, color: COLORS.purple, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Your Role on PFUMA/INGCEBO</Text>
+        <Text style={{ fontSize: 10, fontFamily: FONTS.extrabold, color: COLORS.purple, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Your Role on PFUMA/INOTHO</Text>
         <Text style={{ fontSize: 14, fontFamily: FONTS.extrabold, color: COLORS.textDark, marginBottom: 6 }}>You are a livestock buyer & trader</Text>
         <Text style={{ fontSize: 12, color: COLORS.mutedDark, lineHeight: 18, marginBottom: 10 }}>
-          Farmers list their animals for sale on PFUMA/INGCEBO. Each animal comes with a certified Health Passport. You place a bid, the farmer accepts, and a DVS Vet issues an official movement certificate so you can legally transport the animal.
+          Farmers list their animals for sale on PFUMA/INOTHO. Each animal comes with a certified Health Passport. You place a bid, the farmer accepts, and a DVS Vet issues an official movement certificate so you can legally transport the animal.
         </Text>
         <View style={s.flowRow}>
           <Sprout size={16} color={COLORS.purple} />
@@ -1143,7 +1143,7 @@ function BuyerDashboard({ currentUser, navigation }) {
       {/* Listings */}
       <SectionLabel icon={ShoppingCart}>VERIFIED MARKETPLACE LISTINGS</SectionLabel>
       <View style={s.panel}>
-        <Text style={s.panelDesc}>All animals have a certified PFUMA/INGCEBO Health Passport — safe to bid</Text>
+        <Text style={s.panelDesc}>All animals have a certified PFUMA/INOTHO Health Passport — safe to bid</Text>
         {listings.length === 0 ? (
           <View style={s.emptyInner}>
             <ShoppingCart size={36} color={COLORS.purple} />
@@ -1177,7 +1177,7 @@ function BuyerDashboard({ currentUser, navigation }) {
       {/* Livestock Price Trend */}
       <SectionLabel icon={TrendingUp}>LIVESTOCK PRICE TREND</SectionLabel>
       <View style={s.panel}>
-        <Text style={s.panelDesc}>Average price of livestock sales actually completed on PFUMA/INGCEBO, last 6 months</Text>
+        <Text style={s.panelDesc}>Average price of livestock sales actually completed on PFUMA/INOTHO, last 6 months</Text>
         {priceTrend.length === 0 ? (
           <View style={s.emptyInner}>
             <Text style={s.emptyInnerText}>No completed sales yet</Text>
@@ -1211,7 +1211,7 @@ function BuyerDashboard({ currentUser, navigation }) {
       <SectionLabel icon={ListChecks}>HOW TO BUY</SectionLabel>
       <View style={s.panel}>
         {[
-          { n: '1', t: 'Browse Listings',   d: 'All animals carry a certified PFUMA/INGCEBO Health Passport' },
+          { n: '1', t: 'Browse Listings',   d: 'All animals carry a certified PFUMA/INOTHO Health Passport' },
           { n: '2', t: 'Check the Passport',d: 'View vaccination history and breed details before bidding' },
           { n: '3', t: 'Place a Bid',        d: 'Your offer goes directly to the farmer via the platform' },
           { n: '4', t: 'Receive Certificate',d: 'DVS movement permit issued on confirmed sale' },
@@ -1254,7 +1254,7 @@ export default function DashboardScreen({ currentUser, onLogout, navigation }) {
         <View style={s.logoRow}>
           <Image source={pfumaMark} style={s.logoBox} />
           <View>
-            <Text style={s.logoName}>PFUMA/INGCEBO</Text>
+            <Text style={s.logoName}>PFUMA/INOTHO</Text>
             <Text style={s.logoTagline}>Zimbabwe's Livestock Platform</Text>
           </View>
         </View>
@@ -1269,8 +1269,8 @@ export default function DashboardScreen({ currentUser, onLogout, navigation }) {
       {role === 'Veterinarian' && <VeterinarianDashboard  currentUser={currentUser} navigation={navigation} />}
       {role === 'Supplier'     && <SupplierDashboard      currentUser={currentUser} navigation={navigation} />}
       {role === 'Buyer'     && <BuyerDashboard      currentUser={currentUser} navigation={navigation} />}
-      {/* Police and Institution now get real screens (PoliceScreen,
-          InstitutionScreen) registered directly in App.js's ROLE_TABS —
+      {/* Police now gets its own screen (PoliceScreen)
+          registered directly in App.js's ROLE_TABS —
           this placeholder is Admin-only now. Admin stays web-only
           deliberately: data-dense moderation tables/charts, not a phone
           task (see App.js's ROLE_TABS.Admin comment). */}
@@ -1281,7 +1281,7 @@ export default function DashboardScreen({ currentUser, onLogout, navigation }) {
             Admin tools are web-only
           </Text>
           <Text style={{ fontSize: 12, color: COLORS.mutedDark, marginTop: 6, textAlign: 'center', lineHeight: 18 }}>
-            Platform moderation (users, listings, trends) lives in the PFUMA/INGCEBO web app, not this mobile app.
+            Platform moderation (users, listings, trends) lives in the PFUMA/INOTHO web app, not this mobile app.
           </Text>
           <TouchableOpacity onPress={onLogout} activeOpacity={0.8}
             style={{ marginTop: 20, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 12, backgroundColor: COLORS.cardDark }}>

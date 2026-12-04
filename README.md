@@ -1,8 +1,8 @@
-# PFUMA/INGCEBO - Enterprise Agri-Health Intelligence
+# PFUMA/INOTHO - Enterprise Agri-Health Intelligence
 
-*pfuma* — the Shona word for wealth. For a rural family, that wealth is standing in the kraal. PFUMA/INGCEBO is the system that protects it.
+*pfuma* — the Shona word for wealth. For a rural family, that wealth is standing in the kraal. PFUMA/INOTHO is the system that protects it.
 
-PFUMA/INGCEBO is a comprehensive, enterprise-grade livestock health and management platform specifically tailored for Zimbabwean farmers and veterinarians. Built for the Zimbabwe Agricultural Show, it provides digital tools to enhance productivity, automate health compliance, and provide rapid emergency response.
+PFUMA/INOTHO is a comprehensive, enterprise-grade livestock health and management platform specifically tailored for Zimbabwean farmers and veterinarians. Built for the Zimbabwe Agricultural Show, it provides digital tools to enhance productivity, automate health compliance, and provide rapid emergency response.
 
 ## 📊 The Problem
 
@@ -19,7 +19,7 @@ Livestock is often a rural family's largest store of wealth. It is also the leas
 
 The gap isn't goodwill — it's proof.
 
-## 👑 The PFUMA/INGCEBO Experience
+## 👑 The PFUMA/INOTHO Experience
 
 ### 1. Jinda: The AI Farm Assistant
 A state-of-the-art AI assistant trained on a vast knowledge base of Zimbabwean livestock protocols.
@@ -65,7 +65,7 @@ Livestock, feed, medicine and equipment listings in one feed.
 - **Livestock listings gated by clearance** — an animal-backed listing stays `pending_clearance` and invisible to buyers until police verify ownership/brand papers.
 - Buyers see a record, not a stranger's word — the vet's health note and the police clearance travel with the sale.
 
-### 9. PFUMA/INGCEBO Messenger
+### 9. PFUMA/INOTHO Messenger
 Direct in-app chat connecting every role — farmers, vets, suppliers and buyers — across Zimbabwe, filterable by role (Vets / Suppliers / Farmers / Buyers) so a farmer can go straight to the DVS officer or supplier they need instead of a phone call and a guess.
 
 ### 10. Institutions — Turning Livestock Into Usable Collateral
@@ -98,7 +98,7 @@ Every registered animal also gets a **Health Passport** — verified digital ped
 
 Every headline feature maps to a specific Act — researched, cited, and in the repo ([`DOCUMENTATION/compliance-research/`](DOCUMENTATION/compliance-research/)) for anyone who wants to check it. This is researched and cited, not a lawyer-certified audit; sources are ZimLII, FAOLEX, CVSZ, Veritas and the Consumer Council, and where a detail couldn't be confirmed, the research says so plainly instead of guessing.
 
-| What PFUMA/INGCEBO enforces | The law it operationalizes |
+| What PFUMA/INOTHO enforces | The law it operationalizes |
 |---|---|
 | Listings start `pending_clearance`; an officer verifies ownership and brand papers and issues a movement-permit number | Stock Theft Prevention Act [9:18] |
 | Vet signup requires a CVSZ registration number, peer-reviewed by an already-verified vet | Veterinary Surgeons Act [27:15] |
@@ -139,7 +139,7 @@ The whole stack launches from **`run_project.bat`** (double-click it, or run it 
    This creates the `pfuma` database (user `root`, empty password — matches `get_db()` in `backend/app.py`).
 
 ### Connecting the phone (Expo) to the backend — IMPORTANT
-The mobile app talks to Flask over Wi-Fi, so two things must be right or you'll get **"Could not reach the PFUMA/INGCEBO API. Check that Flask is running and API in config.js points to your PC's IP":**
+The mobile app talks to Flask over Wi-Fi, so two things must be right or you'll get **"Could not reach the PFUMA/INOTHO API. Check that Flask is running and API in config.js points to your PC's IP":**
 
 1. **`app\config.js` → `API`** must be set to *this PC's current Wi-Fi IPv4*, e.g. `http://192.168.2.32:5000`. Find it by running `ipconfig` (the `.bat` also prints it on launch). **This changes when you switch networks** — update that one line when it does.
 2. **Flask must listen on all interfaces.** `backend/app.py` runs `app.run(host='0.0.0.0', ...)` — do not change it back to the default `127.0.0.1`, or only the PC (not the phone) can reach it.
@@ -148,10 +148,10 @@ The mobile app talks to Flask over Wi-Fi, so two things must be right or you'll 
 ### What each window is
 | Window | What it runs | Address |
 |--------|--------------|---------|
-| PFUMA/INGCEBO MySQL | XAMPP MariaDB | localhost:3306 |
-| PFUMA/INGCEBO Backend | Flask API (`py app.py`) | http://localhost:5000 |
-| PFUMA/INGCEBO Frontend | Vite web dev server | (Vite prints the URL) |
-| PFUMA/INGCEBO Expo | Expo mobile dev server | (scan QR in Expo Go) |
+| PFUMA/INOTHO MySQL | XAMPP MariaDB | localhost:3306 |
+| PFUMA/INOTHO Backend | Flask API (`py app.py`) | http://localhost:5000 |
+| PFUMA/INOTHO Frontend | Vite web dev server | (Vite prints the URL) |
+| PFUMA/INOTHO Expo | Expo mobile dev server | (scan QR in Expo Go) |
 
 If the MySQL window says **"port in use,"** that's harmless — the database is already running.
 
@@ -165,4 +165,4 @@ Specifically designed for the **Zimbabwean agricultural landscape**, bridging th
 **Inclusive by design:** signup accepts title deeds, 99-year leases, A1/A2 permits, and communal land allocation letters — so communal farmers are not excluded by paperwork.
 
 ---
-© 2026 PFUMA/INGCEBO - Team GRIWD (Arnold T. Mapindu · Adrianny Jaliele) — Zimbabwe Agricultural Show 2026, presented with TelOne Centre for Learning
+© 2026 PFUMA/INOTHO - Team GRIWD (Arnold T. Mapindu · Adrianny Jaliele) — Zimbabwe Agricultural Show 2026, presented with TelOne Centre for Learning

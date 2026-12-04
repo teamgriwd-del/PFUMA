@@ -12,7 +12,7 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    console.error('[PFUMA/INGCEBO] Component error:', error, info.componentStack);
+    console.error('[PFUMA/INOTHO] Component error:', error, info.componentStack);
   }
 
   render() {

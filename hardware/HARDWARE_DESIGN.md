@@ -1,5 +1,5 @@
-# PFUMA/INGCEBO IoT Hardware Design v1.0
-# PFUMA/INGCEBO Livestock Monitoring System
+# PFUMA/INOTHO IoT Hardware Design v1.0
+# PFUMA/INOTHO Livestock Monitoring System
 # Designed for KiCad 7+ / Proteus 8+
 
 ---
@@ -7,8 +7,8 @@
 ## SYSTEM OVERVIEW
 
 Two PCB designs:
-- CN-01  PFUMA/INGCEBO Collar Node    — worn on animal, battery + solar, all sensors
-- BS-01  PFUMA/INGCEBO Base Station   — fixed at farm, LoRa gateway → WiFi → Flask API
+- CN-01  PFUMA/INOTHO Collar Node    — worn on animal, battery + solar, all sensors
+- BS-01  PFUMA/INOTHO Base Station   — fixed at farm, LoRa gateway → WiFi → Flask API
 
 Communication chain:
   Animal Collar (CN-01)
@@ -19,11 +19,11 @@ Communication chain:
       ↓ WiFi / Ethernet
   Flask API (backend/app.py)
       ↓ HTTP / WebSocket
-  PFUMA/INGCEBO Mobile App + Web Dashboard
+  PFUMA/INOTHO Mobile App + Web Dashboard
 
 ---
 
-## BOARD 1: CN-01 — PFUMA/INGCEBO COLLAR NODE
+## BOARD 1: CN-01 — PFUMA/INOTHO COLLAR NODE
 
 ### 1.1  BLOCK DIAGRAM
 
@@ -264,7 +264,7 @@ Pin 4  U1 TXD0
 
 ---
 
-## BOARD 2: BS-01 — PFUMA/INGCEBO BASE STATION
+## BOARD 2: BS-01 — PFUMA/INOTHO BASE STATION
 
 ### 2.1  BLOCK DIAGRAM
 

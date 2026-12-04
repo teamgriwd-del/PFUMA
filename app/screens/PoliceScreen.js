@@ -227,7 +227,7 @@ export default function PoliceScreen({ currentUser }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { Alert.alert('Could not update this report', data.error || 'Try again.'); setBusyId(null); return; }
       setOutbreaks(prev => prev.filter(o => o.id !== outbreakId));
-    } catch { Alert.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { Alert.alert('Could not reach the PFUMA/INOTHO API.'); }
     setBusyId(null);
   };
 
@@ -263,7 +263,7 @@ export default function PoliceScreen({ currentUser }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { Alert.alert('Could not resolve', data.error || 'Try again.'); setBusyId(null); return; }
       setClearances(prev => prev.filter(x => x.id !== c.id));
-    } catch { Alert.alert('Could not reach the PFUMA/INGCEBO API.'); }
+    } catch { Alert.alert('Could not reach the PFUMA/INOTHO API.'); }
     setBusyId(null);
   };
 
