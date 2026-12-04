@@ -8,7 +8,11 @@ and `app/screens/` — not just the older prose docs.
 
 The `users.role` enum (`backend/schema.sql`) is:
 
-**Farmer · Veterinarian · Supplier · Buyer · Police · Admin · Institution**
+**Farmer · Veterinarian · Supplier · Buyer · Police · Admin**
+
+(`Institution` was removed on 2026-12-04. Old Institution rows may still exist in the production
+database; the backend treats them as a retired role (`RETIRED_ROLES`): they can't log in and are hidden
+from lists, queues and stats.)
 
 (The root README and `agric-show-2026/PITCH_GUIDE.md` call the buyer-side role "Retailer" — that name is stale; the schema,
 UI, and API all use `Buyer`.)
@@ -42,13 +46,6 @@ movement permits (`movement-permits/*`) for cross-district sales. Police account
 self-service** — they're provisioned out-of-band by an existing verified officer, the same way the
 real Zimbabwe Republic Police onboards units.
 
-### Institution (bank/insurer)
-Looks up an animal's valuation certificate by code (`verify/certificate/<code>`,
-`institution/certificates/<code>`), can flag a certificate in their own ledger for
-loan-collateral/insurance purposes (`institution/certificates/<code>/flag`), and keeps a
-per-institution ledger of every certificate they've looked up (`institution/certificates/mine`).
-This is the role that operationalizes "livestock wealth can now be borrowed against" — it isn't
-just a talking point in the pitch, there's a real endpoint and ledger behind it.
 
 ### Admin (hidden role)
 Not discoverable by non-admins (protected routes 404 instead of 403 for non-admins, so the role's
@@ -97,11 +94,10 @@ already-sold animals in the budget — was found and fixed here). A separate Tra
 (`trading-journal/mine`) tracks a farmer's own sale/purchase history independent of the live
 marketplace.
 
-### Valuation Certificates + Institution Ledger
+### Valuation Certificates
 A vet issues a valuation certificate for an animal (`animals/<id>/valuation-certificate`); anyone
-with the code can verify it publicly (`verify/certificate/<code>`); an Institution can look it up
-and flag it in their own ledger for collateral/insurance purposes. This is the loan-collateral
-pathway referenced in the platform overview.
+with the code (a bank, insurer or buyer) can verify it publicly, with no account
+(`verify/certificate/<code>`). This is the loan-collateral pathway referenced in the platform overview.
 
 ### Vet Messenger / In-app Communication
 Direct chat (`conversations/*`) connecting farmers, vets, suppliers and buyers, filterable by role,

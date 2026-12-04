@@ -40,7 +40,8 @@ PFUMA/
 
 ## Data model highlights
 
-- `users.role` enum: `Farmer, Veterinarian, Supplier, Buyer, Police, Admin, Institution`.
+- `users.role` enum: `Farmer, Veterinarian, Supplier, Buyer, Police, Admin` (fresh installs). Production
+  still has `Institution` in the enum; those rows are a retired role (`RETIRED_ROLES` in `app.py`).
 - `users.account_status` (`active`/`suspended`) is separate from `verification_status`
   (`pending`/`verified`/`rejected`) — suspension is admin moderation (scammers etc.), verification
   is the signup-review pipeline. Don't conflate the two when reasoning about access.
@@ -51,8 +52,8 @@ PFUMA/
 - `clearances.status`: `pending, cleared, rejected` — the police review queue itself, separate from
   the listing's own status.
 - `movement_permits.status`: `pending, issued, rejected`.
-- Institution/valuation-certificate tables (added later): one row per (certificate, institution)
-  pair, forming each institution's own ledger — not a shared global table.
+- `certificate_lookups` (the old per-institution ledger) is no longer used or created; it's left in
+  place on production rather than dropped.
 
 **Known schema-deploy gap:** `ensure_schema()` in `backend/app.py` only does column-level
 `ALTER TABLE` migrations on a fixed set of pre-existing tables on backend startup — it does **not**

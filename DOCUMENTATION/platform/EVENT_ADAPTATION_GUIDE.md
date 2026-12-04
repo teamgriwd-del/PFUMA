@@ -30,7 +30,7 @@ Pick the problem framing that matches who's judging:
   dependency (relevant for a telecoms/ICT regulator judging technical merit and local capability).
   Livestock becomes the *case study* that proves the pattern works, not the headline.
 - **General innovation drive (mixed judges, business/social-impact focus):** lead with the
-  economic story — unlocking livestock as loan collateral via the `Institution` role, national
+  economic story — unlocking livestock as loan collateral via vet-issued, publicly verifiable valuation certificates, national
   disease surveillance data DVS doesn't currently have, reduced police effort per stock-theft case.
 
 ### 2. The name and tagline
@@ -54,7 +54,7 @@ agric-show-specific. When adapting it for a new event:
   for a tech competition).
 - Keep the role-by-role branching structure — it works for any multi-stakeholder platform, just
   swap "farmer/vet/police" framing for whatever's relevant if the pitch shifts domain (usually it
-  won't shift domain, just audience — POTRAZ judges still care that Farmer/Vet/Police/Institution
+  won't shift domain, just audience — POTRAZ judges still care that Farmer/Vet/Police/Supplier/Buyer
   are real, gated roles, they just also want to hear about the architecture).
 - Keep "common objections" but reprioritize which ones you lead with — a technical competition
   will probe harder on "is the backend real / is this actually deployed" (answer: yes, and point at
@@ -77,8 +77,8 @@ agric-show-specific. When adapting it for a new event:
    installable PWA/APK), real auth model, database schema, and the AI assistant's design (a
    rules/NLP engine trained on a cited knowledge base — mention this doesn't depend on an external
    hosted LLM, which matters for data-sovereignty-minded judges).
-3. **Social/economic impact framing:** the `Institution` role turning verified livestock records
-   into loan collateral is a strong "financial inclusion" story for a broader innovation-drive
+3. **Social/economic impact framing:** publicly verifiable valuation certificates turning verified livestock
+   records into loan collateral is a strong "financial inclusion" story for a broader innovation-drive
    audience, independent of agriculture specifically.
 4. **Close:** offer the same live demo-account flow as the agric-show pitch ("I can register you a
    demo account right now") — this works at any event, it's a strength of having a real deployment.

@@ -68,11 +68,10 @@ Livestock, feed, medicine and equipment listings in one feed.
 ### 9. PFUMA/INOTHO Messenger
 Direct in-app chat connecting every role — farmers, vets, suppliers and buyers — across Zimbabwe, filterable by role (Vets / Suppliers / Farmers / Buyers) so a farmer can go straight to the DVS officer or supplier they need instead of a phone call and a guess.
 
-### 10. Institutions — Turning Livestock Into Usable Collateral
-A sixth stakeholder role for banks and insurers.
-- **Certificate Lookup:** An Institution enters a valuation certificate code (issued by a vet for a specific animal) and instantly sees a verified record — identity, health history, estimated market value — instead of taking a borrower's word for what their herd is worth.
-- **Collateral/Insurance Flagging:** The Institution can flag a certificate in its own private ledger for loan-collateral or insurance-underwriting purposes, and keeps a running record of every certificate it has looked up.
-- This is what makes "livestock wealth is easier to borrow against" (see below) a real, working feature rather than just a talking point.
+### 10. Valuation Certificates — Livestock as Proof of Wealth
+- **Vet-issued certificate:** A vet issues a valuation certificate for a specific animal, with its identity, health history and estimated market value.
+- **Public verification:** Anyone holding the code (a bank, insurer or buyer) can check it on the public verify page without an account, instead of taking the farmer's word for what their herd is worth.
+- (A separate bank/insurer "Institution" account role was removed on 2026-12-04; the public verify page covers that need without an extra role to manage.)
 
 ### 11. Farmer Cooperatives
 Farmers can form or join a cooperative to coordinate as a group rather than individually — a shared dip-tank schedule visible to every member, and group vet-consultation requests raised on the cooperative's behalf instead of each farmer messaging separately.

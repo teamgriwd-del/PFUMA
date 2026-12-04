@@ -30,12 +30,12 @@ architecture and social impact more than they care about cattle specifically).
 - Stock theft and ownership disputes have no fast, credible evidence trail.
 - Buyers have no way to verify an animal's health/ownership history before paying.
 - Without verifiable ownership and health records, livestock wealth is hard to use as loan
-  collateral — this is why a bank/insurer role (`Institution`) exists in the platform, not just
-  farmer/vet/police.
+  collateral — this is why vets can issue valuation certificates that any bank or insurer can
+  verify publicly, without needing an account.
 
 The generalizable version of this problem statement — useful when pitching outside agriculture —
 is: **"proof of a valuable asset's history doesn't currently exist in a form a third party can
-trust, and the professionals who create that history (vets, officers, institutions) have no shared
+trust, and the professionals who create that history (vets, officers) have no shared
 system to record it in."**
 
 ## Current build status (as of 2026-09-17)
@@ -61,9 +61,8 @@ The root README and `agric-show-2026/PITCH_GUIDE.md` still describe an earlier f
 platform has grown past that. Current roles and features (detailed in
 [FEATURES_AND_ROLES.md](FEATURES_AND_ROLES.md)) include:
 
-- An **`Institution`** role (bank/insurer) that looks up and flags livestock valuation
-  certificates for loan-collateral purposes — this is the "livestock wealth as usable collateral"
-  piece of the pitch made real, not just claimed.
+- **Valuation certificates** issued by vets and verifiable by anyone on a public page — this is the
+  "livestock wealth as usable collateral" piece of the pitch made real, not just claimed.
 - **Farmer cooperatives** (create/join/leave, shared dip-tank scheduling, group vet requests).
 - A **national outbreak-reporting and verification workflow**, with a field-vs-national officer
   tier distinction (`officer_tier`), separate from the original per-case vet consult flow.
