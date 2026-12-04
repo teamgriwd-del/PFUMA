@@ -6204,6 +6204,40 @@ def admin_delete_user(user_id):
     return jsonify({"message": f"{target['full_name']}'s account was permanently deleted"})
 
 
+def _listing_restore_blocker(c, listing):
+    """Why a withdrawn listing can't go back on the marketplace, or None.
+
+    Livestock tied to an animal needs a police clearance that was granted
+    for THIS listing. The animal must also still belong to the seller, not be
+    trade-locked, and not be live or sold under another listing, which are the
+    same rules create_listing() applies to a new post."""
+    if listing['status'] != 'withdrawn':
+        return f"Only a withdrawn listing can be restored (this one is {listing['status']})."
+    if listing['category'] == 'livestock' and listing['animal_id']:
+        c.execute("""SELECT status FROM sale_clearances WHERE listing_id=%s
+                      ORDER BY id DESC LIMIT 1""", (listing['id'],))
+        clearance = c.fetchone()
+        if not clearance or clearance['status'] != 'cleared':
+            return ("This livestock listing was never cleared by police, so it can't be restored. "
+                    "The seller needs to post it again and go through clearance.")
+    if listing['animal_id']:
+        c.execute("SELECT owner_id FROM animals WHERE id=%s", (listing['animal_id'],))
+        animal = c.fetchone()
+        if not animal or animal['owner_id'] != listing['user_id']:
+            return "The seller no longer owns this animal, so the listing can't be restored."
+        block = animal_trade_block(c, listing['animal_id'])
+        if block:
+            return block
+        c.execute("""SELECT id, status FROM marketplace_listings
+                      WHERE animal_id=%s AND id != %s AND status IN ('pending_clearance','available','sold')
+                      LIMIT 1""", (listing['animal_id'], listing['id']))
+        other = c.fetchone()
+        if other:
+            return ("This animal has already been sold." if other['status'] == 'sold'
+                    else "This animal already has another active listing.")
+    return None
+
+
 @app.route('/admin/listings/<int:listing_id>/status', methods=['PATCH'])
 @require_auth
 @require_admin
@@ -6214,13 +6248,144 @@ def admin_set_listing_status(listing_id):
         return jsonify({"error": "status must be 'withdrawn' or 'available'"}), 400
     db = get_db()
     c = db.cursor()
-    c.execute("SELECT id FROM marketplace_listings WHERE id=%s", (listing_id,))
-    if not c.fetchone():
+    c.execute("SELECT id, user_id, animal_id, category, status FROM marketplace_listings WHERE id=%s", (listing_id,))
+    listing = c.fetchone()
+    if not listing:
         db.close(); return jsonify({"error": "Listing not found"}), 404
+
+    if new_status == 'withdrawn':
+        # Take-down: only something currently on (or heading to) the market.
+        if listing['status'] not in ('available', 'pending_clearance'):
+            db.close(); return jsonify({"error": f"A {listing['status']} listing can't be taken down"}), 409
+    else:
+        # Restore. Must never become a way to put livestock on sale without
+        # police clearance, or to resell an animal: a restored listing has to
+        # pass the same checks a brand-new listing would.
+        blocker = _listing_restore_blocker(c, listing)
+        if blocker:
+            db.close(); return jsonify({"error": blocker}), 409
+
     c.execute("UPDATE marketplace_listings SET status=%s WHERE id=%s", (new_status, listing_id))
     db.commit()
     db.close()
     return jsonify({"message": f"Listing {new_status}"})
+
+
+@app.route('/admin/listings', methods=['GET'])
+@require_auth
+@require_admin
+def admin_list_listings():
+    """Moderation view of the marketplace at every lifecycle stage (the
+    public GET /listings only returns live ones), with the seller's contact
+    details an admin needs to follow up. Filters: status, category, q
+    (product or seller name)."""
+    status = request.args.get('status')
+    category = request.args.get('category')
+    q = (request.args.get('q') or '').strip()
+    sql = """
+        SELECT ml.id, ml.product_name, ml.category, ml.price, ml.unit, ml.quantity,
+               ml.location, ml.status, ml.created_at, ml.sold_at, ml.animal_id,
+               u.id AS seller_id, u.full_name AS seller_name, u.phone AS seller_phone,
+               u.province AS seller_province, u.district AS seller_district,
+               a.species AS animal_species, a.breed AS animal_breed
+        FROM marketplace_listings ml
+        JOIN users u ON ml.user_id = u.id
+        LEFT JOIN animals a ON ml.animal_id = a.id
+        WHERE 1=1
+    """
+    params = []
+    if status in ('pending_clearance', 'available', 'sold', 'withdrawn'):
+        sql += " AND ml.status = %s"; params.append(status)
+    if category in ('livestock', 'feed', 'produce', 'medicine', 'equipment'):
+        sql += " AND ml.category = %s"; params.append(category)
+    if q:
+        sql += " AND (ml.product_name LIKE %s OR u.full_name LIKE %s)"; params += [f'%{q}%', f'%{q}%']
+    sql += " ORDER BY ml.created_at DESC LIMIT 500"
+    db = get_db()
+    c = db.cursor()
+    c.execute(sql, params)
+    rows = c.fetchall()
+    db.close()
+    for r in rows:
+        r['price'] = float(r['price']) if r['price'] is not None else None
+        r['quantity'] = float(r['quantity']) if r['quantity'] is not None else None
+        r['created_at'] = str(r['created_at']) if r['created_at'] else None
+        r['sold_at'] = str(r['sold_at']) if r['sold_at'] else None
+    return jsonify(rows)
+
+
+@app.route('/admin/summary', methods=['GET'])
+@require_auth
+@require_admin
+def admin_summary():
+    """Everything the admin Overview page needs in one call: headline KPIs
+    plus the "needs attention" work queue. Counts use the same status rules
+    as the endpoints each one links to, so a number on the Overview always
+    matches what the admin sees after clicking through."""
+    db = get_db()
+    c = db.cursor()
+    hidden_roles = "('Admin'," + RETIRED_ROLES_SQL[1:]   # Admin + retired roles
+
+    def count(sql, params=()):
+        c.execute(sql, params)
+        return c.fetchone()['n']
+
+    kpis = {
+        "active_users": count(f"SELECT COUNT(*) AS n FROM users WHERE role NOT IN {hidden_roles} AND account_status='active'"),
+        "total_animals": count("SELECT COUNT(*) AS n FROM animals"),
+        "active_listings": count("SELECT COUNT(*) AS n FROM marketplace_listings WHERE status='available'"),
+        "open_orders": count("SELECT COUNT(*) AS n FROM orders WHERE status IN ('pending','dispatched')"),
+        "active_outbreaks": count("SELECT COUNT(*) AS n FROM outbreaks WHERE status='active' AND verified_status='verified'"),
+        "total_cooperatives": count("SELECT COUNT(*) AS n FROM cooperatives"),
+    }
+
+    c.execute(f"""
+        SELECT role, COUNT(*) AS n FROM users
+        WHERE verification_status='pending' AND role NOT IN {hidden_roles}
+        GROUP BY role
+    """)
+    pending_by_role = {r['role']: r['n'] for r in c.fetchall()}
+
+    c.execute("""
+        SELECT COUNT(*) AS n FROM (
+            SELECT r.ratee_id FROM user_ratings r
+            WHERE r.status='visible'
+            GROUP BY r.ratee_id
+            HAVING COUNT(*) >= %s AND AVG(r.stars) <= %s
+        ) flagged
+    """, (MIN_RATINGS_FOR_AVERAGE, LOW_RATING_FLAG))
+    flagged_users = c.fetchone()['n']
+
+    c.execute("""
+        SELECT o.id, o.disease_name, o.district, o.province, o.affected_farms,
+               o.animals_at_risk, o.details, o.created_at,
+               u.full_name AS reported_by_name, u.role AS reported_by_role
+        FROM outbreaks o JOIN users u ON o.reported_by = u.id
+        WHERE o.verified_status='pending'
+        ORDER BY o.created_at ASC
+    """)
+    pending_outbreaks = c.fetchall()
+    for o in pending_outbreaks:
+        o['created_at'] = str(o['created_at'])
+
+    needs_attention = {
+        "pending_verifications": sum(pending_by_role.values()),
+        "pending_verifications_by_role": pending_by_role,
+        # Police nominations can only be resolved by Admin (see resolve_verification).
+        "pending_police_nominations": pending_by_role.get('Police', 0),
+        "flagged_users": flagged_users,
+        "pending_outbreaks": len(pending_outbreaks),
+        "pending_outbreaks_list": pending_outbreaks,
+        # Information only: clearing a sale is Police's job, not Admin's.
+        "listings_awaiting_clearance": count("SELECT COUNT(*) AS n FROM marketplace_listings WHERE status='pending_clearance'"),
+        "suspended_users": count(f"SELECT COUNT(*) AS n FROM users WHERE role NOT IN {hidden_roles} AND account_status='suspended'"),
+    }
+    db.close()
+    return jsonify({
+        "kpis": kpis,
+        "needs_attention": needs_attention,
+        "as_of": datetime.datetime.utcnow().isoformat() + 'Z',
+    })
 
 
 @app.route('/admin/trends', methods=['GET'])

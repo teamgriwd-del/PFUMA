@@ -5,11 +5,13 @@ import {
   Ban, RotateCcw, Satellite, Navigation, Crosshair, Thermometer, Heart,
   BatteryMedium, Play, Pause, RadioTower, Target, Save, Trash2,
   Upload, Database, FileSpreadsheet, UserPlus, Eye, X, MapPin, Calendar, Shield, DollarSign, Tag, RefreshCw, Key, Crown, Star, EyeOff,
+  LayoutDashboard, Store, BarChart3, Wrench, ChevronRight, Clock, Info, Inbox, Menu,
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 import { API } from '../../config';
 import UserDetailModal, { DetailRow } from '../UserDetailModal';
+import { Badge, RowMenu, ActionButton, SearchBox, Select, TableFrame, Th, Td, MobileRow, fmtDate, fmtDateTime } from './adminTable';
 
 const StatCard = ({ label, value, icon: Icon, color }) => (
   <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
@@ -21,14 +23,17 @@ const StatCard = ({ label, value, icon: Icon, color }) => (
   </div>
 );
 
-const UsersTab = ({ currentUser }) => {
+const UsersTab = ({ currentUser, initialFilter = {} }) => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
-  const [verFilter, setVerFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState(initialFilter.role || '');
+  const [verFilter, setVerFilter] = useState(initialFilter.verification || '');
   const [busyId, setBusyId] = useState(null);
   const [viewingUser, setViewingUser] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  // Police nominations whose details the admin has opened this session.
+  const [reviewed, setReviewed] = useState(() => new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,8 +43,10 @@ const UsersTab = ({ currentUser }) => {
     if (verFilter) params.set('verification_status', verFilter);
     try {
       const res = await fetch(`${API}/admin/users?${params}`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
-      if (res.ok) setUsers(await res.json());
-    } catch { /* offline — leave empty, no fake fallback */ }
+      if (!res.ok) throw new Error();
+      setUsers(await res.json());
+      setLoadError(false);
+    } catch { setLoadError(true); }
     setLoading(false);
   }, [currentUser.token, search, roleFilter, verFilter]);
 
@@ -145,111 +152,125 @@ const UsersTab = ({ currentUser }) => {
     setBusyId(null);
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, phone, org…"
-            className="w-full pl-9 pr-4 py-2.5 bg-white rounded-xl border border-gray-200 text-sm font-medium outline-none focus:ring-2 focus:ring-pfuma-green/30" />
-        </div>
-        <select value={roleFilter} onChange={e => setRoleFilter(e.target.value)} className="px-3 py-2.5 bg-white rounded-xl border border-gray-200 text-xs font-bold">
-          <option value="">All roles</option>
-          {['Farmer', 'Veterinarian', 'Supplier', 'Buyer', 'Police'].map(r => <option key={r} value={r}>{r}</option>)}
-        </select>
-        <select value={verFilter} onChange={e => setVerFilter(e.target.value)} className="px-3 py-2.5 bg-white rounded-xl border border-gray-200 text-xs font-bold">
-          <option value="">All statuses</option>
-          <option value="pending">Pending</option>
-          <option value="verified">Verified</option>
-          <option value="rejected">Rejected</option>
-        </select>
-      </div>
+  const ROLE_OPTIONS = [['', 'All roles'], ...['Farmer', 'Veterinarian', 'Supplier', 'Buyer', 'Police'].map(r => [r, r])];
+  const VER_OPTIONS = [['', 'Any verification'], ['pending', 'Pending'], ['verified', 'Verified'], ['rejected', 'Rejected']];
+  const activeFilters = [
+    search && `Search: "${search}"`,
+    roleFilter && `Role: ${roleFilter}`,
+    verFilter && `Verification: ${VER_OPTIONS.find(o => o[0] === verFilter)[1]}`,
+  ].filter(Boolean);
+  const clearFilters = () => { setSearch(''); setRoleFilter(''); setVerFilter(''); };
 
-      <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-        {loading ? (
-          <p className="text-xs text-gray-400 font-medium italic text-center py-10">Loading…</p>
-        ) : users.length === 0 ? (
-          <p className="text-xs text-gray-400 font-medium italic text-center py-10">No users match.</p>
-        ) : (
-          <div className="divide-y divide-gray-50">
-            {users.map(u => (
-              <div key={u.id} className="flex items-center gap-4 p-4">
-                <div className="w-9 h-9 rounded-full bg-gray-800 flex items-center justify-center text-white font-bold text-xs shrink-0">
-                  {(u.full_name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-gray-900">{u.full_name} <span className="text-gray-400 font-medium">· {u.role}</span></p>
-                  <p className="text-xs text-gray-500 font-medium">{u.phone} · {u.org_name || '—'} · {u.province || '—'}{u.district ? `, ${u.district}` : ''}</p>
-                  {u.role === 'Police' && u.requested_by_name && (
-                    <p className="text-xs text-amber-700 font-bold mt-0.5">
-                      Nominated by Officer {u.requested_by_name}{u.requested_by_badge ? ` (${u.requested_by_badge})` : ''} — verify this is a real, legitimate request before approving.
-                    </p>
-                  )}
-                </div>
-                <button onClick={() => setViewingUser(u)} className="shrink-0 p-1.5 bg-gray-50 hover:bg-gray-100 text-gray-500 rounded-lg transition" aria-label={`View ${u.full_name}'s full details`} title="View full details">
-                  <Eye size={14} />
-                </button>
-                <span className={`shrink-0 text-xs font-bold px-2.5 py-1 rounded-full uppercase ${
-                  u.verification_status === 'verified' ? 'bg-green-100 text-green-700' :
-                  u.verification_status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'
-                }`}>{u.verification_status}</span>
-                {u.account_status === 'suspended' && (
-                  <span className="shrink-0 text-xs font-bold px-2.5 py-1 rounded-full uppercase bg-red-600 text-white" title={u.suspension_reason || ''}>
-                    Suspended
-                  </span>
-                )}
-                {u.verification_status === 'pending' && (
-                  <div className="flex gap-1.5 shrink-0">
-                    <button onClick={() => resolve(u.id, 'verified')} disabled={busyId === u.id} className="p-1.5 bg-green-50 hover:bg-green-100 text-green-600 rounded-lg transition disabled:opacity-50" aria-label={`Verify ${u.full_name}`}>
-                      <CheckCircle size={14} />
-                    </button>
-                    <button onClick={() => resolve(u.id, 'rejected')} disabled={busyId === u.id} className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition disabled:opacity-50" aria-label={`Reject ${u.full_name}`}>
-                      <XCircle size={14} />
-                    </button>
-                  </div>
-                )}
-                {u.next_of_kin_name && u.next_of_kin_verification_status === 'pending' && (
-                  <button onClick={() => verifyNextOfKin(u.id)} disabled={busyId === u.id} className="shrink-0 p-1.5 bg-orange-50 hover:bg-orange-100 text-orange-600 rounded-lg transition disabled:opacity-50" aria-label={`Verify ${u.full_name}'s next of kin`} title={`Verify next of kin: ${u.next_of_kin_name}`}>
-                    <UserPlus size={14} />
-                  </button>
-                )}
-                {(u.role === 'Veterinarian' || u.role === 'Police') && (
-                  u.officer_tier === 'national' ? (
-                    <button onClick={() => setOfficerTier(u, 'field')} disabled={busyId === u.id} className="shrink-0 p-1.5 bg-purple-100 hover:bg-purple-200 text-purple-700 rounded-lg transition disabled:opacity-50" aria-label={`Demote ${u.full_name} to field tier`} title="National tier — click to demote to field-only">
-                      <Crown size={14} />
-                    </button>
-                  ) : (
-                    <button onClick={() => setOfficerTier(u, 'national')} disabled={busyId === u.id} className="shrink-0 p-1.5 bg-gray-50 hover:bg-purple-100 text-gray-400 hover:text-purple-700 rounded-lg transition disabled:opacity-50" aria-label={`Promote ${u.full_name} to national tier`} title="Field tier — click to promote to national (chief/senior)">
-                      <Crown size={14} />
-                    </button>
-                  )
-                )}
-                {u.id !== currentUser.id && (
-                  <button onClick={() => resetPassword(u)} disabled={busyId === u.id} className="shrink-0 p-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg transition disabled:opacity-50" aria-label={`Reset ${u.full_name}'s password`} title="Reset password">
-                    <Key size={14} />
-                  </button>
-                )}
-                {u.role !== 'Admin' && u.id !== currentUser.id && (
-                  <div className="flex gap-1.5 shrink-0">
-                    {u.account_status === 'suspended' ? (
-                      <button onClick={() => setAccountStatus(u.id, 'active')} disabled={busyId === u.id} className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition disabled:opacity-50" aria-label={`Reactivate ${u.full_name}`} title="Reactivate">
-                        <RotateCcw size={14} />
-                      </button>
-                    ) : (
-                      <button onClick={() => setAccountStatus(u.id, 'suspended')} disabled={busyId === u.id} className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition disabled:opacity-50" aria-label={`Suspend ${u.full_name}`} title="Suspend (scammer/abuse)">
-                        <Ban size={14} />
-                      </button>
-                    )}
-                    <button onClick={() => deleteUser(u)} disabled={busyId === u.id} className="p-1.5 bg-gray-50 hover:bg-red-100 text-gray-500 hover:text-red-700 rounded-lg transition disabled:opacity-50" aria-label={`Delete ${u.full_name}`} title="Delete permanently (junk/duplicate/test accounts only)">
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+  const isOfficer = u => u.role === 'Veterinarian' || u.role === 'Police';
+  const isPolicePending = u => u.role === 'Police' && u.verification_status === 'pending';
+  const openReview = u => { setViewingUser(u); setReviewed(prev => new Set(prev).add(u.id)); };
+
+  const verBadge = u => u.verification_status === 'verified' ? <Badge tone="green">Verified</Badge>
+    : u.verification_status === 'rejected' ? <Badge tone="red">Rejected</Badge>
+    : <Badge tone="amber">Pending</Badge>;
+  const accBadge = u => u.account_status === 'suspended'
+    ? <Badge tone="red" title={u.suspension_reason || ''}>Suspended</Badge>
+    : <Badge tone="gray">Active</Badge>;
+  const roleCell = u => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-sm text-gray-800">{u.role}</span>
+      {isOfficer(u) && u.officer_tier === 'national' && <Badge tone="purple">National</Badge>}
+    </div>
+  );
+  const location = u => [u.district, u.province].filter(Boolean).join(', ') || '—';
+
+  const menuItems = u => {
+    const self = u.id === currentUser.id;
+    const manageable = u.role !== 'Admin' && !self;
+    return [
+      u.next_of_kin_name && u.next_of_kin_verification_status === 'pending' &&
+        { label: `Verify next of kin (${u.next_of_kin_name})`, icon: UserPlus, onClick: () => verifyNextOfKin(u.id) },
+      isOfficer(u) && (u.officer_tier === 'national'
+        ? { label: 'Change to field officer', icon: Crown, onClick: () => setOfficerTier(u, 'field') }
+        : { label: 'Promote to national officer', icon: Crown, onClick: () => setOfficerTier(u, 'national') }),
+      !self && { label: 'Reset password', icon: Key, onClick: () => resetPassword(u) },
+      manageable && (u.account_status === 'suspended'
+        ? { label: 'Reactivate account', icon: RotateCcw, onClick: () => setAccountStatus(u.id, 'active') }
+        : { label: 'Suspend account', icon: Ban, onClick: () => setAccountStatus(u.id, 'suspended') }),
+      manageable && 'divider',
+      manageable && { label: 'Delete permanently', icon: Trash2, danger: true, onClick: () => deleteUser(u) },
+    ];
+  };
+
+  // Primary actions: Review is always there; a pending account also gets
+  // Verify/Reject. A police nomination can't be approved until its details
+  // have been opened at least once (Codex phase 2 note).
+  const actions = u => {
+    const busy = busyId === u.id;
+    const pending = u.verification_status === 'pending';
+    const mustReview = isPolicePending(u) && !reviewed.has(u.id);
+    return (
+      <>
+        <ActionButton onClick={() => openReview(u)}>{isPolicePending(u) ? 'Review nomination' : 'Review'}</ActionButton>
+        {pending && (
+          <>
+            <ActionButton tone="success" disabled={busy || mustReview}
+              title={mustReview ? 'Open "Review nomination" first' : undefined}
+              onClick={() => resolve(u.id, 'verified')}>{u.role === 'Police' ? 'Approve officer' : 'Verify'}</ActionButton>
+            <ActionButton tone="danger" disabled={busy} onClick={() => resolve(u.id, 'rejected')}>Reject</ActionButton>
+          </>
         )}
-      </div>
+        <RowMenu label={`More actions for ${u.full_name}`} items={menuItems(u)} />
+      </>
+    );
+  };
+
+  const nomination = u => isPolicePending(u) && u.requested_by_name && (
+    <p className="text-xs text-amber-700 font-medium mt-1">
+      Nominated by Officer {u.requested_by_name}{u.requested_by_badge ? ` (${u.requested_by_badge})` : ''}. Check it's a legitimate request.
+    </p>
+  );
+
+  return (
+    <div>
+      <TableFrame
+        filters={<>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search name, phone, organisation…" />
+          <Select label="Role" value={roleFilter} onChange={setRoleFilter} options={ROLE_OPTIONS} />
+          <Select label="Verification" value={verFilter} onChange={setVerFilter} options={VER_OPTIONS} />
+        </>}
+        count={users.length} noun="user" activeFilters={activeFilters} onClear={clearFilters}
+        loading={loading} error={loadError} onRetry={load} emptyText="No users yet">
+        <div className="hidden md:block overflow-x-auto max-h-[70vh] overflow-y-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-gray-200/70">
+                <Th className="min-w-[13rem]">User</Th><Th>Role</Th><Th>Location</Th><Th>Verification</Th><Th>Account</Th><Th>Joined</Th><Th align="right">Actions</Th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {users.map(u => (
+                <tr key={u.id} className="hover:bg-ivory/60 transition-colors">
+                  <Td>
+                    <p className="font-semibold text-gray-900">{u.full_name}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{u.phone}{u.org_name ? ` · ${u.org_name}` : ''}</p>
+                    {nomination(u)}
+                  </Td>
+                  <Td>{roleCell(u)}</Td>
+                  <Td className="min-w-[8rem]">{location(u)}</Td>
+                  <Td>{verBadge(u)}</Td>
+                  <Td>{accBadge(u)}</Td>
+                  <Td className="whitespace-nowrap tabular-nums"><span title={fmtDateTime(u.created_at)}>{fmtDate(u.created_at)}</span></Td>
+                  <Td align="right"><div className="flex flex-wrap justify-end items-center gap-1.5 ml-auto max-w-[17rem]">{actions(u)}</div></Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="md:hidden divide-y divide-gray-100">
+          {users.map(u => (
+            <MobileRow key={u.id} title={u.full_name}
+              subtitle={<>{u.phone}{u.org_name ? ` · ${u.org_name}` : ''}{nomination(u)}</>}
+              fields={[['Role', roleCell(u)], ['Location', location(u)], ['Verification', verBadge(u)], ['Account', accBadge(u)], ['Joined', fmtDate(u.created_at)]]}
+              actions={actions(u)} />
+          ))}
+        </div>
+      </TableFrame>
 
       {viewingUser && <UserDetailModal user={viewingUser} currentUser={currentUser} onClose={() => setViewingUser(null)} />}
     </div>
@@ -465,10 +486,20 @@ const ListingDetailModal = ({ listingId, currentUser, onClose }) => {
   );
 };
 
-const ListingsTab = ({ currentUser }) => {
+const LISTING_STATUS = {
+  available: { label: 'Live', tone: 'green' },
+  pending_clearance: { label: 'Awaiting police clearance', tone: 'amber' },
+  sold: { label: 'Sold', tone: 'gray' },
+  withdrawn: { label: 'Withdrawn', tone: 'red' },
+};
+
+const ListingsTab = ({ currentUser, initialFilter = {} }) => {
   const [listings, setListings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState(initialFilter.status || '');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [viewingListingId, setViewingListingId] = useState(null);
 
@@ -476,63 +507,123 @@ const ListingsTab = ({ currentUser }) => {
     setLoading(true);
     const params = new URLSearchParams();
     if (search) params.set('q', search);
+    if (statusFilter) params.set('status', statusFilter);
+    if (categoryFilter) params.set('category', categoryFilter);
     try {
-      const res = await fetch(`${API}/listings?${params}`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
-      if (res.ok) setListings(await res.json());
-    } catch { /* offline — leave empty, no fake fallback */ }
+      const res = await fetch(`${API}/admin/listings?${params}`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
+      if (!res.ok) throw new Error();
+      setListings(await res.json());
+      setLoadError(false);
+    } catch { setLoadError(true); }
     setLoading(false);
-  }, [currentUser.token, search]);
+  }, [currentUser.token, search, statusFilter, categoryFilter]);
 
   useEffect(() => { load(); }, [load]);
 
-  const takeDown = async (id) => {
-    if (!window.confirm('Remove this listing from the marketplace? It will no longer be visible to buyers.')) return;
-    setBusyId(id);
+  const takeDown = async (l) => {
+    if (!window.confirm(`Take down "${l.product_name}" by ${l.seller_name}?\n\nIt will be withdrawn from the marketplace and buyers will no longer see it.`)) return;
+    setBusyId(l.id);
     try {
-      await fetch(`${API}/admin/listings/${id}/status`, {
+      const res = await fetch(`${API}/admin/listings/${l.id}/status`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${currentUser.token}` },
         body: JSON.stringify({ status: 'withdrawn' }),
       });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); window.alert(d.error || 'Could not take this listing down.'); }
       await load();
-    } catch { /* offline */ }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
     setBusyId(null);
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="relative max-w-md">
-        <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search live listings by product name…"
-          className="w-full pl-9 pr-4 py-2.5 bg-white rounded-xl border border-gray-200 text-sm font-medium outline-none focus:ring-2 focus:ring-pfuma-green/30" />
-      </div>
+  // The backend decides: livestock only comes back if police cleared this
+  // exact listing (plus ownership / trade-lock / not-resold checks).
+  const restore = async (l) => {
+    if (!window.confirm(`Put "${l.product_name}" by ${l.seller_name} back on the marketplace?`)) return;
+    setBusyId(l.id);
+    try {
+      const res = await fetch(`${API}/admin/listings/${l.id}/status`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${currentUser.token}` },
+        body: JSON.stringify({ status: 'available' }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) window.alert(`Can't restore this listing.
 
-      <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-        {loading ? (
-          <p className="text-xs text-gray-400 font-medium italic text-center py-10">Loading…</p>
-        ) : listings.length === 0 ? (
-          <p className="text-xs text-gray-400 font-medium italic text-center py-10">No live listings match.</p>
-        ) : (
-          <div className="divide-y divide-gray-50">
-            {listings.map(l => (
-              <div key={l.id} className="flex items-center gap-4 p-4">
-                <button onClick={() => setViewingListingId(l.id)} className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center shrink-0 hover:bg-gray-200 transition" aria-label={`View ${l.product_name}'s full details`}>
-                  <Package size={14} className="text-gray-500" />
-                </button>
-                <button onClick={() => setViewingListingId(l.id)} className="flex-1 min-w-0 text-left">
-                  <p className="text-xs font-bold text-gray-900">{l.product_name} <span className="text-gray-400 font-medium capitalize">· {l.category}</span></p>
-                  <p className="text-xs text-gray-500 font-medium">${l.price} · {l.seller_name} · {l.phone} · {l.seller_province || '—'}</p>
-                </button>
-                <button onClick={() => setViewingListingId(l.id)} className="p-1.5 bg-gray-50 hover:bg-gray-100 text-gray-500 rounded-lg transition shrink-0" aria-label={`View ${l.product_name}'s full details`} title="View full details">
-                  <Eye size={14} />
-                </button>
-                <button onClick={() => takeDown(l.id)} disabled={busyId === l.id} className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition disabled:opacity-50 shrink-0" aria-label={`Remove ${l.product_name}`} title="Take down (scam/abuse)">
-                  <Ban size={14} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+${d.error || 'Unknown error.'}`);
+      await load();
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
+    setBusyId(null);
+  };
+
+  const STATUS_OPTIONS = [['', 'Any status'], ...Object.entries(LISTING_STATUS).map(([v, s]) => [v, s.label])];
+  const CATEGORY_OPTIONS = [['', 'All categories'], ...['livestock', 'feed', 'produce', 'medicine', 'equipment'].map(c => [c, c[0].toUpperCase() + c.slice(1)])];
+  const activeFilters = [
+    search && `Search: "${search}"`,
+    statusFilter && `Status: ${LISTING_STATUS[statusFilter].label}`,
+    categoryFilter && `Category: ${categoryFilter}`,
+  ].filter(Boolean);
+  const clearFilters = () => { setSearch(''); setStatusFilter(''); setCategoryFilter(''); };
+
+  const secondary = l => [l.category && l.category[0].toUpperCase() + l.category.slice(1), l.animal_species, l.animal_breed].filter(Boolean).join(' · ');
+  const price = l => `$${Number(l.price).toLocaleString(undefined, { maximumFractionDigits: 2 })}${l.unit ? ` / ${l.unit}` : ''}`;
+  const where = l => [l.seller_district, l.seller_province].filter(Boolean).join(', ') || l.location || '—';
+  const badge = l => { const s = LISTING_STATUS[l.status] || { label: l.status, tone: 'gray' }; return <Badge tone={s.tone}>{s.label}</Badge>; };
+  const canTakeDown = l => l.status === 'available' || l.status === 'pending_clearance';
+  const actions = l => (
+    <>
+      <ActionButton onClick={() => setViewingListingId(l.id)}>View details</ActionButton>
+      <RowMenu label={`More actions for ${l.product_name}`} items={[
+        l.status === 'withdrawn' && { label: 'Restore to marketplace', icon: RotateCcw, onClick: () => restore(l), disabled: busyId === l.id },
+        canTakeDown(l) && { label: 'Take down listing', icon: Ban, danger: true, onClick: () => takeDown(l), disabled: busyId === l.id },
+      ]} />
+    </>
+  );
+
+  return (
+    <div>
+      <TableFrame
+        filters={<>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search product or seller…" />
+          <Select label="Status" value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />
+          <Select label="Category" value={categoryFilter} onChange={setCategoryFilter} options={CATEGORY_OPTIONS} />
+        </>}
+        help="Police clearance is handled by officers; listings awaiting it are shown here for reference only."
+        count={listings.length} noun="listing" activeFilters={activeFilters} onClear={clearFilters}
+        loading={loading} error={loadError} onRetry={load} emptyText="No listings yet">
+        <div className="hidden md:block overflow-x-auto max-h-[70vh] overflow-y-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-gray-200/70">
+                <Th>Listing</Th><Th>Seller</Th><Th align="right">Price</Th><Th>Location</Th><Th>Status</Th><Th>Created</Th><Th align="right">Actions</Th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {listings.map(l => (
+                <tr key={l.id} className="hover:bg-ivory/60 transition-colors">
+                  <Td>
+                    <button type="button" onClick={() => setViewingListingId(l.id)} className="text-left font-semibold text-gray-900 hover:text-bark-500">{l.product_name}</button>
+                    <p className="text-xs text-gray-500 mt-0.5">{secondary(l)}</p>
+                  </Td>
+                  <Td>
+                    <p className="text-gray-800">{l.seller_name}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{l.seller_phone}</p>
+                  </Td>
+                  <Td align="right" className="whitespace-nowrap tabular-nums font-medium text-gray-900">{price(l)}</Td>
+                  <Td className="whitespace-nowrap">{where(l)}</Td>
+                  <Td>{badge(l)}</Td>
+                  <Td className="whitespace-nowrap tabular-nums"><span title={fmtDateTime(l.created_at)}>{fmtDate(l.created_at)}</span></Td>
+                  <Td align="right"><div className="flex justify-end items-center gap-1.5">{actions(l)}</div></Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="md:hidden divide-y divide-gray-100">
+          {listings.map(l => (
+            <MobileRow key={l.id} title={l.product_name} subtitle={secondary(l)}
+              fields={[['Seller', <>{l.seller_name}<br /><span className="text-xs text-gray-500">{l.seller_phone}</span></>], ['Price', price(l)], ['Location', where(l)], ['Status', badge(l)], ['Created', fmtDate(l.created_at)]]}
+              actions={actions(l)} />
+          ))}
+        </div>
+      </TableFrame>
 
       {viewingListingId && <ListingDetailModal listingId={viewingListingId} currentUser={currentUser} onClose={() => setViewingListingId(null)} />}
     </div>
@@ -1301,27 +1392,32 @@ const DataImportTab = ({ currentUser }) => {
   );
 };
 
-// Ratings moderation — every rating on the platform, newest first, with a
-// hide/restore toggle for abusive or fake reviews (a hidden rating stops
-// counting toward the user's average). "Flagged" lists users whose average
-// has fallen to 2.0 or below: a prompt for a human to look, never an
-// automatic suspension.
-const RatingsTab = ({ currentUser }) => {
+// Ratings moderation. Two distinct views (Codex phase 2): individual
+// ratings (hide/restore one abusive or fake rating) and flagged USERS,
+// whose visible average has fallen to 2.0 or below across 3+ ratings. A flag
+// is a lead for a human to look at, never an automatic hide or suspension.
+const RatingsTab = ({ currentUser, initialFilter = {} }) => {
   const [data, setData] = useState({ ratings: [], flagged_users: [] });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [view, setView] = useState(initialFilter.view === 'flagged' ? 'flagged' : 'ratings');
   const [statusFilter, setStatusFilter] = useState('');
+  const [userFilter, setUserFilter] = useState(null); // { id, name }
   const [busyId, setBusyId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     const params = new URLSearchParams();
     if (statusFilter) params.set('status', statusFilter);
+    if (userFilter) params.set('user_id', userFilter.id);
     try {
       const res = await fetch(`${API}/admin/ratings?${params}`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
-      if (res.ok) setData(await res.json());
-    } catch { /* offline — leave empty */ }
+      if (!res.ok) throw new Error();
+      setData(await res.json());
+      setLoadError(false);
+    } catch { setLoadError(true); }
     setLoading(false);
-  }, [currentUser.token, statusFilter]);
+  }, [currentUser.token, statusFilter, userFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -1338,121 +1434,555 @@ const RatingsTab = ({ currentUser }) => {
         body: JSON.stringify({ status, reason }),
       });
       await load();
-    } catch { /* offline */ }
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
     setBusyId(null);
   };
 
-  const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+  const flaggedCount = data.flagged_users.length;
+  const activeFilters = [
+    statusFilter && `Visibility: ${statusFilter === 'visible' ? 'Visible' : 'Hidden'}`,
+    userFilter && `User: ${userFilter.name}`,
+  ].filter(Boolean);
+  const clearFilters = () => { setStatusFilter(''); setUserFilter(null); };
 
-  return (
-    <div className="space-y-4">
-      {data.flagged_users.length > 0 && (
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-4">
-          <p className="text-xs font-bold text-red-700 uppercase tracking-wide flex items-center gap-2 mb-2"><AlertTriangle size={14} /> Low-rated accounts — review</p>
-          <div className="space-y-1">
+  const Stars = ({ n }) => (
+    <span className="whitespace-nowrap">
+      <span className="font-semibold text-gray-900 tabular-nums">{n} / 5</span>{' '}
+      <span className="text-amber-500" aria-hidden="true">{'★'.repeat(n)}<span className="text-gray-300">{'★'.repeat(5 - n)}</span></span>
+    </span>
+  );
+  const person = (name, role) => <><p className="text-gray-800">{name}</p><p className="text-xs text-gray-500 mt-0.5">{role}</p></>;
+  const comment = r => (
+    <div className="max-w-xs">
+      {r.comment ? <p className="text-sm text-gray-700 line-clamp-2" title={r.comment}>“{r.comment}”</p> : <p className="text-xs text-gray-400">No comment</p>}
+      {r.reply && <p className="text-xs text-gray-500 mt-1 line-clamp-1" title={r.reply}>Reply: {r.reply}</p>}
+    </div>
+  );
+  const context = r => <span className="text-xs text-gray-600 whitespace-nowrap capitalize">{String(r.context_type || '').replace(/_/g, ' ')} #{r.context_id}</span>;
+  const visibility = r => r.status === 'hidden'
+    ? <Badge tone="red" title={r.hidden_reason || ''}>Hidden</Badge>
+    : <Badge tone="green">Visible</Badge>;
+  const action = r => r.status === 'visible'
+    ? <ActionButton tone="danger" disabled={busyId === r.id} onClick={() => setStatus(r, 'hidden')}>Hide</ActionButton>
+    : <ActionButton disabled={busyId === r.id} onClick={() => setStatus(r, 'visible')}>Restore</ActionButton>;
+
+  const viewTabs = (
+    <div role="tablist" className="inline-flex gap-1 p-1 rounded-xl bg-white border border-gray-200">
+      {[['ratings', 'All ratings'], ['flagged', 'Flagged users']].map(([v, label]) => (
+        <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition ${view === v ? 'bg-bark-500 text-white' : 'text-gray-600 hover:text-gray-900'}`}>
+          {label}
+          {v === 'flagged' && flaggedCount > 0 && (
+            <span className={`min-w-[1.25rem] h-5 px-1.5 rounded-full text-[0.6875rem] font-bold flex items-center justify-center ${view === v ? 'bg-white/20 text-white' : 'bg-red-100 text-red-700'}`}>{flaggedCount}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (view === 'flagged') return (
+    <TableFrame
+      filters={viewTabs}
+      help="A user is flagged when their visible average is 2.0 or below across at least 3 ratings. It's a lead to look into, not a decision: nothing is hidden or suspended automatically."
+      count={flaggedCount} noun="flagged user" loading={loading} error={loadError} onRetry={load}
+      emptyText="No users are flagged right now">
+      <div className="hidden md:block overflow-x-auto">
+        <table className="w-full">
+          <thead><tr className="border-b border-gray-200/70">
+            <Th>User</Th><Th>Role</Th><Th align="right">Average</Th><Th align="right">Ratings</Th><Th>Account</Th><Th align="right">Actions</Th>
+          </tr></thead>
+          <tbody className="divide-y divide-gray-100">
             {data.flagged_users.map(u => (
-              <p key={u.id} className="text-xs text-red-700 font-medium">
-                {u.full_name} — {u.role} · {u.phone} · ★ {u.average.toFixed(1)} from {u.rating_count} ratings · {u.account_status}
-              </p>
+              <tr key={u.id} className="hover:bg-ivory/60">
+                <Td><p className="font-semibold text-gray-900">{u.full_name}</p><p className="text-xs text-gray-500 mt-0.5">{u.phone}</p></Td>
+                <Td>{u.role}</Td>
+                <Td align="right" className="tabular-nums font-semibold text-red-700">{u.average.toFixed(1)} / 5</Td>
+                <Td align="right" className="tabular-nums">{u.rating_count}</Td>
+                <Td>{u.account_status === 'suspended' ? <Badge tone="red">Suspended</Badge> : <Badge tone="gray">Active</Badge>}</Td>
+                <Td align="right">
+                  <ActionButton onClick={() => { setUserFilter({ id: u.id, name: u.full_name }); setStatusFilter(''); setView('ratings'); }}>See their ratings</ActionButton>
+                </Td>
+              </tr>
             ))}
-          </div>
-        </div>
-      )}
-
-      <div className="flex gap-2">
-        {[['', 'All'], ['visible', 'Visible'], ['hidden', 'Hidden']].map(([v, label]) => (
-          <button key={v} onClick={() => setStatusFilter(v)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === v ? 'bg-gray-900 text-white' : 'bg-white border border-gray-200 text-gray-600'}`}>{label}</button>
+          </tbody>
+        </table>
+      </div>
+      <div className="md:hidden divide-y divide-gray-100">
+        {data.flagged_users.map(u => (
+          <MobileRow key={u.id} title={u.full_name} subtitle={u.phone}
+            fields={[['Role', u.role], ['Average', `${u.average.toFixed(1)} / 5`], ['Ratings', u.rating_count], ['Account', u.account_status === 'suspended' ? 'Suspended' : 'Active']]}
+            actions={<ActionButton onClick={() => { setUserFilter({ id: u.id, name: u.full_name }); setView('ratings'); }}>See their ratings</ActionButton>} />
         ))}
       </div>
+    </TableFrame>
+  );
 
-      <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-        {loading ? (
-          <p className="text-xs text-gray-400 font-medium italic text-center py-10">Loading…</p>
-        ) : data.ratings.length === 0 ? (
-          <p className="text-xs text-gray-400 font-medium italic text-center py-10">No ratings yet.</p>
-        ) : (
-          <div className="divide-y divide-gray-50">
+  return (
+    <TableFrame
+      filters={<>
+        {viewTabs}
+        <Select label="Visibility" value={statusFilter} onChange={setStatusFilter}
+          options={[['', 'Visible and hidden'], ['visible', 'Visible'], ['hidden', 'Hidden']]} />
+      </>}
+      count={data.ratings.length} noun="rating" activeFilters={activeFilters} onClear={clearFilters}
+      loading={loading} error={loadError} onRetry={load} emptyText="No ratings yet">
+      <div className="hidden md:block overflow-x-auto max-h-[70vh] overflow-y-auto">
+        <table className="w-full">
+          <thead><tr className="border-b border-gray-200/70">
+            <Th>Date</Th><Th>Reviewer</Th><Th>Rated user</Th><Th>Score</Th><Th>Comment</Th><Th>Context</Th><Th>Visibility</Th><Th align="right">Actions</Th>
+          </tr></thead>
+          <tbody className="divide-y divide-gray-100">
             {data.ratings.map(r => (
-              <div key={r.id} className={`flex items-start gap-4 p-4 ${r.status === 'hidden' ? 'opacity-60' : ''}`}>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-gray-900">
-                    <span className="text-amber-500">{stars(r.stars)}</span> {r.rater_name} <span className="text-gray-400 font-medium">({r.rater_role})</span> → {r.ratee_name} <span className="text-gray-400 font-medium">({r.ratee_role})</span>
-                  </p>
-                  {r.comment && <p className="text-xs text-gray-600 font-medium mt-1">“{r.comment}”</p>}
-                  {r.reply && <p className="text-xs text-gray-500 font-medium mt-1">Reply: {r.reply}</p>}
-                  <p className="text-[0.6875rem] text-gray-400 font-medium mt-1">
-                    {r.context_type} #{r.context_id} · {new Date(r.created_at).toLocaleString()}
-                    {r.status === 'hidden' && ` · HIDDEN${r.hidden_reason ? `: ${r.hidden_reason}` : ''}`}
-                  </p>
-                </div>
-                {r.status === 'visible' ? (
-                  <button onClick={() => setStatus(r, 'hidden')} disabled={busyId === r.id} title="Hide (abusive/fake)" aria-label="Hide rating"
-                    className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition disabled:opacity-50 shrink-0"><EyeOff size={14} /></button>
-                ) : (
-                  <button onClick={() => setStatus(r, 'visible')} disabled={busyId === r.id} title="Restore" aria-label="Restore rating"
-                    className="p-1.5 bg-green-50 hover:bg-green-100 text-green-700 rounded-lg transition disabled:opacity-50 shrink-0"><RotateCcw size={14} /></button>
-                )}
-              </div>
+              <tr key={r.id} className={`hover:bg-ivory/60 ${r.status === 'hidden' ? 'bg-gray-50/60' : ''}`}>
+                <Td className="whitespace-nowrap tabular-nums"><span title={fmtDateTime(r.created_at)}>{fmtDate(r.created_at)}</span></Td>
+                <Td>{person(r.rater_name, r.rater_role)}</Td>
+                <Td>{person(r.ratee_name, r.ratee_role)}</Td>
+                <Td><Stars n={r.stars} /></Td>
+                <Td>{comment(r)}</Td>
+                <Td>{context(r)}</Td>
+                <Td>{visibility(r)}</Td>
+                <Td align="right">{action(r)}</Td>
+              </tr>
             ))}
-          </div>
-        )}
+          </tbody>
+        </table>
       </div>
+      <div className="md:hidden divide-y divide-gray-100">
+        {data.ratings.map(r => (
+          <MobileRow key={r.id} title={<Stars n={r.stars} />} subtitle={`${r.rater_name} → ${r.ratee_name}`}
+            fields={[['Date', fmtDate(r.created_at)], ['Context', context(r)], ['Visibility', visibility(r)], r.comment && ['Comment', r.comment]]}
+            actions={action(r)} />
+        ))}
+      </div>
+    </TableFrame>
+  );
+};
+
+// ── OVERVIEW (landing page) ────────────────────────────────────────────────
+// Built from Codex's design review (see HANDOFF.md): headline KPIs, then a
+// "needs attention" queue where every row routes straight to the place the
+// admin acts on it, then the three charts worth a glance. Counts come from
+// GET /admin/summary; if that call fails we say "unavailable" rather than
+// showing a reassuring-but-false zero.
+const fmtNum = n => (n === null || n === undefined ? '—' : Number(n).toLocaleString());
+const timeAgo = iso => {
+  const d = new Date(iso.replace(' ', 'T'));
+  if (isNaN(d)) return '';
+  const h = Math.round((Date.now() - d.getTime()) / 36e5);
+  if (h < 1) return 'just now';
+  if (h < 24) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+};
+
+const KpiCard = ({ label, value, icon: Icon, hint, tone = 'neutral', onClick }) => {
+  const Tag = onClick ? 'button' : 'div';
+  const alert = tone === 'alert' && Number(value) > 0;
+  return (
+    <Tag onClick={onClick}
+      className={`group text-left rounded-2xl p-4 border transition-colors ${alert ? 'bg-red-50 border-red-200' : 'bg-white border-gray-200/70'} ${onClick ? 'hover:border-bark-500/40 cursor-pointer' : ''}`}>
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-gray-500">{label}</p>
+        <span className={`w-7 h-7 rounded-lg flex items-center justify-center ${alert ? 'bg-red-100 text-red-600' : 'bg-bark-50 text-bark-500'}`}>
+          <Icon size={14} aria-hidden="true" />
+        </span>
+      </div>
+      <p className={`mt-2 text-[1.75rem] leading-none font-bold tabular-nums ${alert ? 'text-red-700' : 'text-gray-900'}`}>{fmtNum(value)}</p>
+      {hint && <p className="mt-1.5 text-xs text-gray-400 font-medium">{hint}</p>}
+    </Tag>
+  );
+};
+
+const AttentionRow = ({ icon: Icon, count, title, sub, tone, actionLabel, onAction }) => {
+  const zero = !count;
+  const tones = {
+    amber: 'bg-amber-50 text-amber-700',
+    red: 'bg-red-50 text-red-600',
+    bark: 'bg-bark-50 text-bark-500',
+  };
+  return (
+    <div className="flex items-center gap-4 px-5 py-4">
+      <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${zero ? 'bg-gray-100 text-gray-400' : tones[tone]}`}>
+        <Icon size={18} aria-hidden="true" />
+      </span>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-semibold text-gray-900">
+          <span className="tabular-nums">{fmtNum(count)}</span> {title}
+        </p>
+        <p className="text-xs text-gray-500 font-medium mt-0.5 sm:truncate">{zero ? 'Nothing waiting. All clear.' : sub}</p>
+      </div>
+      {!zero && onAction && (
+        <button onClick={onAction}
+          className="flex items-center gap-1 px-3.5 py-2 rounded-xl bg-bark-500 hover:bg-bark-600 text-white text-xs font-semibold transition shrink-0">
+          {actionLabel} <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      )}
+      {zero && <CheckCircle size={18} className="text-green-600 shrink-0" aria-label="All clear" />}
     </div>
   );
 };
 
-const TABS = [
-  { id: 'users', label: 'Users', icon: Users },
-  { id: 'listings', label: 'Listings', icon: Package },
-  { id: 'ratings', label: 'Ratings', icon: Star },
-  { id: 'trends', label: 'Trends', icon: TrendingUp },
-  { id: 'activity', label: 'Activity', icon: Activity },
-  { id: 'import', label: 'Data Import', icon: Database },
-  { id: 'market-rates', label: 'Market Rates', icon: DollarSign },
+const ChartCard = ({ title, sub, empty, children }) => (
+  <div className="bg-white border border-gray-200/70 rounded-2xl p-5">
+    <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+    <p className="text-xs text-gray-500 font-medium mb-4">{sub}</p>
+    {empty
+      ? <p className="text-xs text-gray-400 font-medium italic text-center py-12">No data in this window yet.</p>
+      : <div className="h-44">{children}</div>}
+  </div>
+);
+
+const AXIS = { fontSize: 10, tick: { fill: '#968C82' }, tickLine: false, axisLine: false };
+const TIP = { contentStyle: { borderRadius: 10, border: 'none', boxShadow: '0 4px 15px rgba(0,0,0,0.1)', fontSize: 12 } };
+
+const OverviewTab = ({ currentUser, summary, summaryError, reloadSummary, navigate }) => {
+  const [trends, setTrends] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API}/admin/trends`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
+        if (res.ok) setTrends(await res.json());
+      } catch { /* charts just stay in their loading state */ }
+    })();
+  }, [currentUser.token]);
+
+  const verifyOutbreak = async (o, action) => {
+    const msg = action === 'verify'
+      ? `Confirm the ${o.disease_name} outbreak in ${o.province}? Every active farmer in ${o.province} will be alerted.`
+      : `Reject this ${o.disease_name} report? It will NOT be broadcast, but the record stays for audit.`;
+    if (!window.confirm(msg)) return;
+    setBusyId(o.id);
+    try {
+      const res = await fetch(`${API}/outbreaks/${o.id}/verify`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${currentUser.token}` },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) window.alert(data.error || 'Could not update this report.');
+      await reloadSummary();
+    } catch { window.alert('Could not reach the PFUMA/INOTHO API.'); }
+    setBusyId(null);
+  };
+
+  if (summaryError && !summary) return (
+    <div className="bg-white border border-gray-200/70 rounded-2xl p-10 text-center">
+      <AlertTriangle size={26} className="mx-auto text-amber-500 mb-3" />
+      <p className="text-sm font-semibold text-gray-900">Overview unavailable</p>
+      <p className="text-xs text-gray-500 font-medium mt-1 mb-4">Couldn't load the platform summary. The numbers aren't zero; we just can't see them right now.</p>
+      <button onClick={reloadSummary} className="px-4 py-2 rounded-xl bg-bark-500 text-white text-xs font-semibold">Try again</button>
+    </div>
+  );
+  if (!summary) return <p className="text-xs text-gray-400 font-medium italic text-center py-16">Loading overview…</p>;
+
+  const { kpis, needs_attention: na } = summary;
+  const byRole = na.pending_verifications_by_role || {};
+  const roleBreakdown = Object.entries(byRole).map(([r, n]) => `${n} ${r}`).join(' · ');
+
+  return (
+    <div className="space-y-8">
+      {/* KPIs */}
+      <section aria-label="Key numbers" className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        <KpiCard label="Active users" value={kpis.active_users} icon={Users} hint="Not suspended" onClick={() => navigate('people', 'users')} />
+        <KpiCard label="Registered animals" value={kpis.total_animals} icon={ShieldCheck} hint="Digital passports" />
+        <KpiCard label="Active listings" value={kpis.active_listings} icon={Package} hint="For sale now" onClick={() => navigate('marketplace', 'listings', { status: 'available' })} />
+        <KpiCard label="Open orders" value={kpis.open_orders} icon={ShoppingCart} hint="Pending or dispatched" />
+        <KpiCard label="Active outbreaks" value={kpis.active_outbreaks} icon={AlertTriangle} hint="Confirmed, not resolved" tone="alert" />
+        <KpiCard label="Cooperatives" value={kpis.total_cooperatives} icon={Handshake} hint="Farmer groups" />
+      </section>
+
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
+        {/* Needs attention */}
+        <section className="xl:col-span-3 bg-white border border-gray-200/70 rounded-2xl overflow-hidden">
+          <div className="px-5 pt-5 pb-3 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-gray-900">Needs attention</h2>
+              <p className="text-xs text-gray-500 font-medium">Work only an admin can do, oldest first</p>
+            </div>
+          </div>
+          <div className="divide-y divide-gray-100">
+            <AttentionRow icon={UserPlus} tone="amber" count={na.pending_verifications}
+              title={na.pending_verifications === 1 ? 'account awaiting verification' : 'accounts awaiting verification'}
+              sub={roleBreakdown || 'New signups waiting for an ID check'}
+              actionLabel="Review" onAction={() => navigate('people', 'users', { verification: 'pending' })} />
+            <AttentionRow icon={Shield} tone="amber" count={na.pending_police_nominations}
+              title={na.pending_police_nominations === 1 ? 'police nomination' : 'police nominations'}
+              sub="Only Admin can approve an officer account"
+              actionLabel="Review" onAction={() => navigate('people', 'users', { verification: 'pending', role: 'Police' })} />
+            <AttentionRow icon={Star} tone="red" count={na.flagged_users}
+              title={na.flagged_users === 1 ? 'user with a low rating' : 'users with low ratings'}
+              sub="Average of 2.0 or below. Look before acting; nothing is automatic"
+              actionLabel="Check" onAction={() => navigate('marketplace', 'ratings', { view: 'flagged' })} />
+          </div>
+
+          {/* Outbreak reports awaiting verification: act inline */}
+          <div className="border-t border-gray-100">
+            <div className="px-5 pt-4 pb-2 flex items-center gap-2">
+              <AlertTriangle size={15} className={na.pending_outbreaks ? 'text-red-600' : 'text-gray-400'} aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-gray-900">
+                <span className="tabular-nums">{na.pending_outbreaks}</span> outbreak {na.pending_outbreaks === 1 ? 'report' : 'reports'} awaiting verification
+              </h3>
+            </div>
+            {na.pending_outbreaks === 0 ? (
+              <p className="px-5 pb-5 text-xs text-gray-500 font-medium">No unconfirmed reports. Confirming one alerts every farmer in that province.</p>
+            ) : (
+              <ul className="px-5 pb-5 space-y-2">
+                {na.pending_outbreaks_list.map(o => (
+                  <li key={o.id} className="rounded-xl border border-red-100 bg-red-50/40 p-3.5 flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-gray-900">{o.disease_name} <span className="font-medium text-gray-500">· {o.district ? `${o.district}, ` : ''}{o.province}</span></p>
+                      <p className="text-xs text-gray-500 font-medium mt-0.5">
+                        Reported by {o.reported_by_name} ({o.reported_by_role}) · {timeAgo(o.created_at)}
+                        {o.affected_farms ? ` · ${o.affected_farms} ${o.affected_farms === 1 ? 'farm' : 'farms'} affected` : ''}
+                      </p>
+                      {o.details && <p className="text-xs text-gray-600 mt-1 line-clamp-2">{o.details}</p>}
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button onClick={() => verifyOutbreak(o, 'reject')} disabled={busyId === o.id}
+                        className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50">Reject</button>
+                      <button onClick={() => verifyOutbreak(o, 'verify')} disabled={busyId === o.id}
+                        className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50">Confirm &amp; alert</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* For information */}
+        <section className="xl:col-span-2 space-y-3">
+          <div className="bg-white border border-gray-200/70 rounded-2xl p-5">
+            <h2 className="text-base font-semibold text-gray-900">For your information</h2>
+            <p className="text-xs text-gray-500 font-medium mb-3">Handled by others; no action needed from you</p>
+            <dl className="divide-y divide-gray-100">
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-sm text-gray-600 flex items-center gap-2"><Clock size={14} className="text-gray-400" aria-hidden="true" /> Listings awaiting police clearance</dt>
+                <dd className="text-sm font-semibold tabular-nums text-gray-900">{fmtNum(na.listings_awaiting_clearance)}</dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-sm text-gray-600 flex items-center gap-2"><Ban size={14} className="text-gray-400" aria-hidden="true" /> Suspended accounts</dt>
+                <dd className="text-sm font-semibold tabular-nums text-gray-900">{fmtNum(na.suspended_users)}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="rounded-2xl bg-bark-50 border border-bark-100 p-4 flex gap-3">
+            <Info size={16} className="text-bark-500 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-xs text-bark-700 font-medium leading-relaxed">
+              Counts match the pages they link to. Click a row to land on exactly those records, already filtered.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      {/* Charts */}
+      <section aria-label="Trends" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {!trends ? (
+          <p className="lg:col-span-3 text-xs text-gray-400 font-medium italic text-center py-10">Loading charts…</p>
+        ) : (<>
+          <ChartCard title="New signups" sub="Accounts per week · last 8 weeks" empty={!trends.signups_per_week.length}>
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trends.signups_per_week} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#EFE8DD" vertical={false} />
+                <XAxis dataKey="week" {...AXIS} />
+                <YAxis allowDecimals={false} {...AXIS} />
+                <Tooltip {...TIP} />
+                <Area type="monotone" dataKey="signups" name="Signups" stroke="#7A3F0B" fill="#7A3F0B22" strokeWidth={2.5} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </ChartCard>
+          <ChartCard title="Animals registered" sub="New passports per week · last 8 weeks" empty={!trends.animals_per_week.length}>
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trends.animals_per_week} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#EFE8DD" vertical={false} />
+                <XAxis dataKey="week" {...AXIS} />
+                <YAxis allowDecimals={false} {...AXIS} />
+                <Tooltip {...TIP} />
+                <Area type="monotone" dataKey="animals" name="Animals" stroke="#A65312" fill="#A6531222" strokeWidth={2.5} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </ChartCard>
+          <ChartCard title="Listings by category" sub="All marketplace listings" empty={!trends.listings_by_category.length}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={trends.listings_by_category} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#EFE8DD" vertical={false} />
+                <XAxis dataKey="category" {...AXIS} />
+                <YAxis allowDecimals={false} {...AXIS} />
+                <Tooltip {...TIP} cursor={{ fill: '#F7F3ED' }} />
+                <Bar dataKey="total" name="Listings" fill="#7A3F0B" radius={[6, 6, 0, 0]} maxBarSize={42} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+        </>)}
+      </section>
+    </div>
+  );
+};
+
+// ── NAVIGATION: five job-based sections (Codex IA, HANDOFF.md) ─────────────
+const SECTIONS = [
+  { id: 'overview',    label: 'Overview',    icon: LayoutDashboard, title: 'Overview',    sub: 'Platform health and the work waiting for you' },
+  { id: 'people',      label: 'People',      icon: Users,           title: 'People',      sub: 'Accounts, verification and moderation',
+    subs: [{ id: 'users', label: 'Users' }] },
+  { id: 'marketplace', label: 'Marketplace', icon: Store,           title: 'Marketplace', sub: 'Listings and trust between traders',
+    subs: [{ id: 'listings', label: 'Listings' }, { id: 'ratings', label: 'Ratings' }] },
+  { id: 'insights',    label: 'Insights',    icon: BarChart3,       title: 'Insights',    sub: 'Growth and activity across the platform',
+    subs: [{ id: 'trends', label: 'Trends' }] },
+  { id: 'operations',  label: 'Operations',  icon: Wrench,          title: 'Operations',  sub: 'Recent events, data import and market prices',
+    subs: [{ id: 'activity', label: 'Activity' }, { id: 'import', label: 'Data Import' }, { id: 'market-rates', label: 'Market Rates' }] },
 ];
 
 const AdminDashboard = ({ currentUser, onLogout }) => {
-  const [tab, setTab] = useState('users');
+  const [section, setSection] = useState('overview');
+  const [sub, setSub] = useState(null);
+  const [filter, setFilter] = useState({});
+  // Bumping this remounts the target tab so a deep link's filter applies
+  // even when the admin is already on that tab.
+  const [navKey, setNavKey] = useState(0);
+  const [summary, setSummary] = useState(null);
+  const [summaryError, setSummaryError] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const loadSummary = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/admin/summary`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
+      if (!res.ok) throw new Error();
+      setSummary(await res.json());
+      setSummaryError(false);
+    } catch { setSummaryError(true); }
+  }, [currentUser.token]);
+
+  useEffect(() => { loadSummary(); }, [loadSummary]);
+
+  const navigate = (sectionId, subId = null, f = {}) => {
+    const s = SECTIONS.find(x => x.id === sectionId);
+    setSection(sectionId);
+    setSub(subId || s?.subs?.[0]?.id || null);
+    setFilter(f);
+    setNavKey(k => k + 1);
+    setMenuOpen(false);
+    if (sectionId === 'overview') loadSummary();
+  };
+
+  const current = SECTIONS.find(s => s.id === section);
+  const activeSub = sub || current.subs?.[0]?.id;
+  const na = summary?.needs_attention;
+  const badges = na ? {
+    people: na.pending_verifications,
+    marketplace: na.flagged_users,
+    overview: na.pending_outbreaks,
+  } : {};
+  const BADGE_MEANING = {
+    people: 'accounts awaiting verification',
+    marketplace: 'flagged users (low ratings)',
+    overview: 'outbreak reports awaiting verification',
+  };
+  // Same counts on the sub-tabs, so it's clear what a sidebar badge refers to.
+  const subBadges = na ? { users: na.pending_verifications, ratings: na.flagged_users } : {};
+
+  const NavList = () => (
+    <nav aria-label="Admin sections" className="space-y-1">
+      {SECTIONS.map(s => {
+        const active = s.id === section;
+        const badge = badges[s.id];
+        return (
+          <button key={s.id} onClick={() => navigate(s.id)}
+            aria-current={active ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${active ? 'bg-white/[0.09] text-white' : 'text-white/60 hover:text-white hover:bg-white/[0.05]'}`}>
+            <s.icon size={17} aria-hidden="true" className={active ? 'text-amber-300' : ''} />
+            <span className="flex-1 text-left">{s.label}</span>
+            {badge > 0 && (
+              <span className="min-w-[1.375rem] h-[1.375rem] px-1.5 rounded-full bg-amber-400 text-bark-900 text-[0.6875rem] font-bold flex items-center justify-center tabular-nums"
+                title={`${badge} ${BADGE_MEANING[s.id]}`} aria-label={`${badge} ${BADGE_MEANING[s.id]}`}>{badge}</span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
 
   return (
-    <div className="flex flex-col h-screen bg-ivory font-sans">
-      {/* Admin keeps its own compact chrome — it bypasses the role shell
-          entirely — but drawn from the same bark/ivory system so it never
-          looks like a different product. */}
-      <div className="bg-bark-900 px-6 py-4 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
+    <div className="flex h-screen bg-ivory font-sans">
+      {/* Sidebar (desktop) */}
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col bg-bark-900 px-3 py-5">
+        <div className="flex items-center gap-3 px-2 mb-7">
           <div className="w-9 h-9 bg-bark-500 rounded-xl flex items-center justify-center">
             <ShieldCheck size={18} className="text-amber-300" aria-hidden="true" />
           </div>
           <div>
-            <p className="text-white font-extrabold text-[0.9375rem] leading-none tracking-tight">PFUMA/INOTHO Admin</p>
-            <p className="text-white/45 text-xs font-medium mt-1">Platform oversight</p>
+            <p className="text-white font-extrabold text-[0.9375rem] leading-none tracking-tight">PFUMA/INOTHO</p>
+            <p className="text-white/45 text-xs font-medium mt-1">Admin console</p>
           </div>
         </div>
-        <button onClick={onLogout} className="flex items-center gap-2 px-4 py-2 border border-white/12 hover:bg-red-600/25 hover:border-red-400/30 text-white/70 hover:text-white rounded-xl text-xs font-semibold transition">
-          <LogOut size={13} aria-hidden="true" /> Sign out
-        </button>
-      </div>
-
-      <div className="bg-white border-b border-bark-500/10 px-6 flex gap-1 shrink-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            aria-current={tab === t.id ? 'page' : undefined}
-            className={`flex items-center gap-2 px-4 py-3.5 text-[0.8125rem] font-semibold whitespace-nowrap border-b-2 transition-colors ${tab === t.id ? 'border-bark-500 text-bark-500' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
-            <t.icon size={15} aria-hidden="true" /> {t.label}
+        <NavList />
+        <div className="mt-auto pt-4 border-t border-white/10">
+          <p className="px-3 text-white/70 text-xs font-semibold truncate">{currentUser?.name || currentUser?.full_name || 'Admin'}</p>
+          <button onClick={onLogout} className="mt-2 w-full flex items-center gap-2 px-3 py-2 rounded-xl text-white/60 hover:text-white hover:bg-red-600/25 text-xs font-semibold transition">
+            <LogOut size={14} aria-hidden="true" /> Sign out
           </button>
-        ))}
-      </div>
+        </div>
+      </aside>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        {tab === 'users' && <UsersTab currentUser={currentUser} />}
-        {tab === 'listings' && <ListingsTab currentUser={currentUser} />}
-        {tab === 'ratings' && <RatingsTab currentUser={currentUser} />}
-        {tab === 'trends' && <TrendsTab currentUser={currentUser} />}
-        {tab === 'activity' && <ActivityTab currentUser={currentUser} />}
-        {tab === 'import' && <DataImportTab currentUser={currentUser} />}
-        {tab === 'market-rates' && <MarketRatesTab currentUser={currentUser} />}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top bar (mobile) */}
+        <div className="lg:hidden bg-bark-900 px-4 py-3 flex items-center justify-between shrink-0">
+          <button onClick={() => setMenuOpen(o => !o)} aria-expanded={menuOpen} aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            className="p-2 -ml-2 text-white/80">{menuOpen ? <X size={20} /> : <Menu size={20} />}</button>
+          <p className="text-white font-extrabold text-sm tracking-tight">PFUMA/INOTHO Admin</p>
+          <button onClick={onLogout} className="flex items-center gap-1.5 px-2.5 py-1.5 -mr-1 rounded-lg text-white/75 hover:text-white text-xs font-semibold">
+            <LogOut size={15} aria-hidden="true" /> Sign out
+          </button>
+        </div>
+        {menuOpen && <div className="lg:hidden bg-bark-900 px-3 pb-3 border-t border-white/10"><NavList /></div>}
+
+        <main className="flex-1 overflow-y-auto">
+          <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+            <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-6">
+              <div>
+                <h1 className="text-2xl lg:text-[1.75rem] font-bold text-gray-900 tracking-tight">{current.title}</h1>
+                <p className="text-sm text-gray-500 font-medium mt-1">{current.sub}</p>
+              </div>
+              {section === 'overview' && (
+                <div className="flex items-center gap-3 text-xs text-gray-500 font-medium">
+                  {summary?.as_of && <span>Updated {new Date(summary.as_of).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+                  <button onClick={loadSummary} className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold">
+                    <RefreshCw size={13} aria-hidden="true" /> Refresh
+                  </button>
+                </div>
+              )}
+            </header>
+
+            {current.subs && current.subs.length > 1 && (
+              <div role="tablist" className="inline-flex gap-1 p-1 mb-6 rounded-xl bg-cream">
+                {current.subs.map(s => (
+                  <button key={s.id} role="tab" aria-selected={activeSub === s.id}
+                    onClick={() => { setSub(s.id); setFilter({}); }}
+                    className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${activeSub === s.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'}`}>
+                    {s.label}
+                    {subBadges[s.id] > 0 && (
+                      <span className="ml-2 min-w-[1.25rem] h-5 px-1.5 inline-flex items-center justify-center rounded-full bg-amber-400 text-bark-900 text-[0.6875rem] font-bold tabular-nums"
+                        title={`${subBadges[s.id]} ${s.id === 'users' ? 'awaiting verification' : 'flagged users'}`}>{subBadges[s.id]}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div key={navKey}>
+              {section === 'overview' && (
+                <OverviewTab currentUser={currentUser} summary={summary} summaryError={summaryError}
+                  reloadSummary={loadSummary} navigate={navigate} />
+              )}
+              {activeSub === 'users' && <UsersTab currentUser={currentUser} initialFilter={filter} />}
+              {activeSub === 'listings' && <ListingsTab currentUser={currentUser} initialFilter={filter} />}
+              {activeSub === 'ratings' && <RatingsTab currentUser={currentUser} initialFilter={filter} />}
+              {activeSub === 'trends' && <TrendsTab currentUser={currentUser} />}
+              {activeSub === 'activity' && <ActivityTab currentUser={currentUser} />}
+              {activeSub === 'import' && <DataImportTab currentUser={currentUser} />}
+              {activeSub === 'market-rates' && <MarketRatesTab currentUser={currentUser} />}
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   );
