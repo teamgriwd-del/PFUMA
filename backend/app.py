@@ -178,15 +178,24 @@ def normalize_zw_national_id(raw):
     return f"{district}-{serial}{letter.upper()}{citizenship}"
 
 
+_DB_HOST = os.environ.get('PFUMA_DB_HOST', 'localhost')
+# PyMySQL 2.x tries TLS on every connection unless told not to, building a
+# fresh certificate context each time (~0.3 s of CPU on Windows, holding the
+# GIL, so concurrent requests queue behind it). TLS to a database on this
+# same machine protects nothing, so skip it for local hosts only.
+_DB_LOCAL = _DB_HOST in ('localhost', '127.0.0.1', '::1')
+
+
 def get_db():
     return pymysql.connect(
-        host=os.environ.get('PFUMA_DB_HOST', 'localhost'),
+        host=_DB_HOST,
         port=int(os.environ.get('PFUMA_DB_PORT', '3306')),
         user=os.environ.get('PFUMA_DB_USER', 'root'),
         password=os.environ.get('PFUMA_DB_PASSWORD', ''),
         database=os.environ.get('PFUMA_DB_NAME', 'pfuma'),
         charset='utf8mb4',
-        cursorclass=pymysql.cursors.DictCursor
+        cursorclass=pymysql.cursors.DictCursor,
+        **({'ssl_disabled': True} if _DB_LOCAL else {}),
     )
 
 
@@ -494,6 +503,10 @@ def ensure_schema():
                 "INSERT INTO market_rates (species, price_per_kg_usd, source, updated_by) VALUES (%s,%s,%s,'seed')",
                 (species, price, "Seed value — AMA Zimbabwe Weekly Commodity Market Bulletin 21/2025 (cattle: live auction; goat/sheep/pig: producer price converted from carcass to live weight)")
             )
+
+    # GA5067 collars, paddocks and breach alerts (backend/collars.py).
+    import collars as _collars
+    _collars.ensure_schema(c)
 
     db.commit()
     db.close()
@@ -6714,6 +6727,12 @@ def admin_market_rates_update(species):
           price, "Manual admin override", f"admin:{g.current_user['id']}"))
     db.commit(); db.close()
     return jsonify({"species": species, "price_per_kg_usd": price})
+
+
+# ── GA5067 COLLARS, PADDOCKS, BREACH ALERTS ──────────────────────
+# Routes live in collars.py (protocol in ga5067.py, boundary rules in geofence.py).
+import collars as _collars_routes
+_collars_routes.register(app, get_db, require_auth, require_role, require_admin, limiter, create_notification)
 
 
 if __name__ == '__main__':

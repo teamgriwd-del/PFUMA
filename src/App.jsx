@@ -10,6 +10,7 @@ import Cooperative       from './components/Cooperative/Cooperative';
 import TradingJournal    from './components/TradingJournal/TradingJournal';
 import SupplierStock     from './components/SupplierStock/SupplierStock';
 import ComplianceCenter  from './components/Compliance/ComplianceCenter';
+import Collars           from './components/Collars/Collars';
 import AdminDashboard    from './components/Admin/AdminDashboard';
 import Jinda      from './components/IntelAI/PfumaIntelAI';
 import AuthPortal        from './components/IntelAI/AuthPortal';
@@ -3275,6 +3276,7 @@ const NAV_SECTIONS = {
       section: 'Herd Management',
       items: [
         { tab: 'profile',     icon: Users,           label: 'Herd Registry', desc: 'Animal records & passports' },
+        { tab: 'collars',     icon: MapPin,          label: 'Collars',       desc: 'Paddocks, live map & alerts' },
         { tab: 'health',      icon: HeartPulse,      label: 'Lifecycle',     desc: 'Vaccines & health protocols' },
         { tab: 'compliance',  icon: ShieldAlert,     label: 'Follow-Ups',    desc: 'Overdue vaccinations & what to do' },
         { tab: 'disease',     icon: Stethoscope,     label: 'Diagnostics',   desc: 'AI disease checker' },
@@ -3492,6 +3494,11 @@ function App() {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [animals,     setAnimals]     = useState([]);
   const [activeTab,   setActiveTab]   = useState('dashboard');
+  // A collar's QR sticker opens PFUMA at #claim=PF-XXXX-XXXX. After login,
+  // a farmer lands straight on Collars, where the code is already filled in.
+  useEffect(() => {
+    if (currentUser?.role === 'Farmer' && /claim=/.test(window.location.hash)) setActiveTab('collars');
+  }, [currentUser]);
   // Carries an intent into VetCommunication so navigating to Messenger does
   // something useful instead of landing on a blank inbox: either open the
   // composer pre-filled with an Emergency case (DiseaseDetection's "Call
@@ -4110,6 +4117,7 @@ function App() {
           {activeTab === 'feed'        && <ErrorBoundary><FeedAnalyzer currentUser={currentUser} animals={animals} onUpdateAnimal={(id, patch) => setAnimals(prev => prev.map(a => a.id === id ? { ...a, ...patch } : a))} /></ErrorBoundary>}
           {activeTab === 'compliance' && <ErrorBoundary><ComplianceCenter currentUser={currentUser} /></ErrorBoundary>}
           {activeTab === 'cooperative' && <ErrorBoundary><Cooperative currentUser={currentUser} /></ErrorBoundary>}
+          {activeTab === 'collars' && role === 'Farmer' && <ErrorBoundary><Collars currentUser={currentUser} animals={animals} /></ErrorBoundary>}
           {activeTab === 'tradingJournal' && <ErrorBoundary><TradingJournal currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
         </div>
 

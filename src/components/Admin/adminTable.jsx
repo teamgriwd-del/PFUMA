@@ -104,7 +104,7 @@ export const RowMenu = ({ label, items }) => {
   );
 };
 
-export const ActionButton = ({ children, tone = 'neutral', ...rest }) => {
+export const ActionButton = ({ children, tone = 'neutral', className = '', ...rest }) => {
   const tones = {
     neutral: 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50',
     primary: 'bg-bark-500 text-white hover:bg-bark-600',
@@ -113,7 +113,7 @@ export const ActionButton = ({ children, tone = 'neutral', ...rest }) => {
   };
   return (
     <button type="button" {...rest}
-      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition disabled:opacity-40 disabled:cursor-not-allowed ${tones[tone]}`}>
+      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition disabled:opacity-40 disabled:cursor-not-allowed ${tones[tone]} ${className}`}>
       {children}
     </button>
   );

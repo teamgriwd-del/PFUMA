@@ -1,0 +1,159 @@
+// Admin → Operations → Collars. GRIWD's side of the GA5067 setup:
+//   1. Register a collar by the serial on its label.
+//   2. Send the setup lines with Agriseen's BLE tool app (once), so the
+//      collar reports to PFUMA over LTE by itself; the sheet shows live
+//      whether its first message has arrived.
+//   3. Print the QR sticker; the farmer scans it to link the collar.
+// Plus "What the collar sent": raw requests, to check a real collar's format.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus, FileSearch } from 'lucide-react';
+import SetupGuide from '../Collars/SetupGuide';
+import { API } from '../../config';
+import { Badge, ActionButton, TableFrame, Th, Td, MobileRow, fmtDateTime } from './adminTable';
+
+const RawLog = ({ collar, headers, onClose }) => {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    fetch(`${API}/admin/collar-uplinks?collar_id=${collar ? collar.id : 'unknown'}`, { headers }).then(r => r.json()).then(setRows).catch(() => setRows([]));
+  }, [collar, headers]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={onClose}>
+      <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6" onMouseDown={e => e.stopPropagation()} role="dialog" aria-label="Raw collar messages">
+        <h3 className="text-lg font-bold text-gray-900">What {collar ? collar.serial : 'unknown collars'} sent</h3>
+        <p className="text-xs text-gray-600 mt-1">Exactly as received, newest first. Use this to check a real collar's message format against the PDF.</p>
+        {!rows ? <p className="mt-4 text-sm text-gray-500">Loading…</p> : rows.length === 0 ? <p className="mt-4 text-sm text-gray-500">Nothing received yet.</p> : (
+          <div className="mt-4 space-y-3">
+            {rows.map(r => (
+              <div key={r.id} className="border border-gray-200 rounded-xl p-3 text-xs">
+                <div className="flex flex-wrap gap-2 items-center">
+                  <Badge tone={r.direction === 'up' ? 'bark' : 'gray'}>{r.direction === 'up' ? 'Collar → PFUMA' : 'Collar asked for settings'}</Badge>
+                  <span className="text-gray-600">{fmtDateTime(r.received_at)} · {r.method} · {r.remote_ip}</span>
+                  <span className={r.result.startsWith('ok') || r.result.startsWith('sent') ? 'text-green-700 font-semibold' : 'text-amber-700 font-semibold'}>{r.result}</span>
+                </div>
+                <pre className="mt-2 bg-gray-50 rounded-lg p-2 overflow-x-auto break-all whitespace-pre-wrap">{r.body_hex || '(empty body)'}</pre>
+                <details className="mt-1"><summary className="cursor-pointer text-gray-500">Headers</summary>
+                  <pre className="mt-1 bg-gray-50 rounded-lg p-2 overflow-x-auto">{JSON.stringify(r.headers, null, 2)}</pre>
+                </details>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="text-right mt-4"><ActionButton onClick={onClose}>Close</ActionButton></div>
+      </div>
+    </div>
+  );
+};
+
+export default function CollarsAdminTab({ currentUser }) {
+  const headers = useMemo(() => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${currentUser.token}` }), [currentUser.token]);
+  const [data, setData] = useState({ collars: [], unknown_token_requests: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [serial, setSerial] = useState('');
+  const [apn, setApn] = useState('');
+  const [sheet, setSheet] = useState(null);
+  const [raw, setRaw] = useState(undefined); // undefined = closed, null = unknown tokens
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await fetch(`${API}/admin/collars`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
+      if (!r.ok) throw new Error();
+      setData(await r.json()); setError(false);
+    } catch { setError(true); }
+    setLoading(false);
+  }, [currentUser.token]);
+  useEffect(() => { load(); }, [load]);
+
+  const register = async (e) => {
+    e.preventDefault();
+    const r = await fetch(`${API}/admin/collars`, { method: 'POST', headers, body: JSON.stringify({ serial, apn: apn || 'default' }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { setMsg(d.error || 'Could not register the collar'); return; }
+    setSerial(''); setApn(''); setMsg(''); setSheet(d); load();
+  };
+  const sheetId = sheet?.id;
+  const refreshSheet = useCallback(async () => {
+    const r = await fetch(`${API}/admin/collars/${sheetId}/setup`, { headers });
+    return r.ok ? r.json() : null;
+  }, [sheetId, headers]);
+  const restartSheet = useCallback(async () => {
+    const r = await fetch(`${API}/admin/collars/${sheetId}/setup`, { method: 'POST', headers });
+    return r.ok ? r.json() : null;
+  }, [sheetId, headers]);
+  const saveApn = useCallback(async (value) => {
+    await fetch(`${API}/admin/collars/${sheetId}`, { method: 'PATCH', headers, body: JSON.stringify({ apn: value }) });
+    load();
+  }, [sheetId, headers, load]);
+  const openSheet = async (c) => {
+    const r = await fetch(`${API}/admin/collars/${c.id}/setup`, { headers });
+    if (r.ok) setSheet(await r.json());
+  };
+
+  const status = c => !c.last_seen_at ? <Badge tone="amber" title="Open the setup sheet to finish setting it up">Not connected yet</Badge>
+    : <Badge tone="green" title={fmtDateTime(c.last_seen_at)}>Heard {c.seen_ago}</Badge>;
+  const owner = c => c.owner_name ? <>{c.owner_name}<br /><span className="text-xs text-gray-500">{c.owner_phone}{c.animal_name ? ` · ${c.animal_name}` : ''}</span></> : <span className="text-gray-500">In stock (not claimed)</span>;
+  const actions = c => (
+    <div className="flex justify-end gap-1.5 flex-wrap">
+      <ActionButton onClick={() => openSheet(c)}>{c.last_seen_at ? 'Setup sheet' : 'Connect it'}</ActionButton>
+      <ActionButton onClick={() => setRaw(c)}>What it sent ({c.raw_count})</ActionButton>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <form onSubmit={register} className="bg-white border border-gray-200 rounded-2xl p-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="block font-semibold text-gray-800 mb-1">Serial on the collar label</span>
+          <input value={serial} onChange={e => setSerial(e.target.value)} placeholder="e.g. 2A9ON50677" className="border border-gray-300 rounded-xl px-3 py-2 w-56" />
+        </label>
+        <label className="text-sm">
+          <span className="block font-semibold text-gray-800 mb-1">SIM APN <span className="font-normal text-gray-500">(NetOne, Econet or TelOne)</span></span>
+          <input value={apn} onChange={e => setApn(e.target.value)} placeholder="default" className="border border-gray-300 rounded-xl px-3 py-2 w-44" />
+        </label>
+        <ActionButton tone="primary" type="submit" disabled={serial.trim().length < 4}><Plus size={13} className="inline mr-1" />Register collar</ActionButton>
+        {msg && <p className="text-sm text-red-700 w-full">{msg}</p>}
+        {data.unknown_token_requests > 0 && (
+          <button type="button" onClick={() => setRaw(null)} className="ml-auto text-sm font-semibold text-amber-700 flex items-center gap-1">
+            <FileSearch size={14} />{data.unknown_token_requests} message{data.unknown_token_requests === 1 ? '' : 's'} from unregistered collars
+          </button>
+        )}
+      </form>
+
+      <TableFrame count={data.collars.length} noun="collar" loading={loading} error={error} onRetry={load}
+        help="Demo collars that farmers create for themselves aren't listed here."
+        emptyText="No collars registered yet">
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full">
+            <thead><tr className="border-b border-gray-200/70">
+              <Th>Collar</Th><Th>Farmer</Th><Th>Contact</Th><Th>Battery</Th><Th>Message format</Th><Th align="right">Actions</Th>
+            </tr></thead>
+            <tbody className="divide-y divide-gray-100">
+              {data.collars.map(c => (
+                <tr key={c.id} className="hover:bg-ivory/60">
+                  <Td><p className="font-semibold text-gray-900">{c.serial}</p><p className="text-xs text-gray-500 font-mono">{c.claim_code} · {c.model}</p></Td>
+                  <Td>{owner(c)}</Td>
+                  <Td>{status(c)}</Td>
+                  <Td className="tabular-nums">{c.battery_pct != null ? `${c.battery_pct}%` : '—'}</Td>
+                  <Td className="text-xs text-gray-600">{c.transport || '—'}{c.firmware ? ` · fw ${c.firmware}` : ''}</Td>
+                  <Td align="right">{actions(c)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="md:hidden divide-y divide-gray-100">
+          {data.collars.map(c => (
+            <MobileRow key={c.id} title={c.serial} subtitle={c.claim_code}
+              fields={[['Farmer', owner(c)], ['Contact', status(c)], ['Battery', c.battery_pct != null ? `${c.battery_pct}%` : '—']]}
+              actions={actions(c)} />
+          ))}
+        </div>
+      </TableFrame>
+
+      {sheet && <SetupGuide audience="admin" sheet={sheet} refresh={refreshSheet} saveApn={saveApn} restart={restartSheet} onClose={() => { setSheet(null); load(); }} />}
+      {raw !== undefined && <RawLog collar={raw} headers={headers} onClose={() => setRaw(undefined)} />}
+    </div>
+  );
+}

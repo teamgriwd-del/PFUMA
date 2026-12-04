@@ -563,3 +563,10 @@ table, .tabular, [data-tabular] { font-variant-numeric: tabular-nums; }
   .pf-zoom:hover img { transform: none; }
   .pf-lift:hover { transform: none; }
 }
+
+/* Paddock names on the collar map (Leaflet tooltip). */
+.leaflet-tooltip.pf-paddock-label {
+  background: rgba(43, 20, 4, 0.78); color: #fff; border: 0; border-radius: 8px;
+  font-weight: 700; font-size: 12px; padding: 3px 8px; box-shadow: none;
+}
+.leaflet-tooltip.pf-paddock-label::before { display: none; }

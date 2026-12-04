@@ -10,6 +10,7 @@ import {
 import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
 import { API } from '../../config';
+import CollarsAdminTab from './CollarsAdminTab';
 import UserDetailModal, { DetailRow } from '../UserDetailModal';
 import { Badge, RowMenu, ActionButton, SearchBox, Select, TableFrame, Th, Td, MobileRow, fmtDate, fmtDateTime } from './adminTable';
 
@@ -1828,8 +1829,8 @@ const SECTIONS = [
     subs: [{ id: 'listings', label: 'Listings' }, { id: 'ratings', label: 'Ratings' }] },
   { id: 'insights',    label: 'Insights',    icon: BarChart3,       title: 'Insights',    sub: 'Growth and activity across the platform',
     subs: [{ id: 'trends', label: 'Trends' }] },
-  { id: 'operations',  label: 'Operations',  icon: Wrench,          title: 'Operations',  sub: 'Recent events, data import and market prices',
-    subs: [{ id: 'activity', label: 'Activity' }, { id: 'import', label: 'Data Import' }, { id: 'market-rates', label: 'Market Rates' }] },
+  { id: 'operations',  label: 'Operations',  icon: Wrench,          title: 'Operations',  sub: 'Recent events, data import, market prices and collars',
+    subs: [{ id: 'activity', label: 'Activity' }, { id: 'import', label: 'Data Import' }, { id: 'market-rates', label: 'Market Rates' }, { id: 'collars', label: 'Collars' }] },
 ];
 
 const AdminDashboard = ({ currentUser, onLogout }) => {
@@ -1980,6 +1981,7 @@ const AdminDashboard = ({ currentUser, onLogout }) => {
               {activeSub === 'activity' && <ActivityTab currentUser={currentUser} />}
               {activeSub === 'import' && <DataImportTab currentUser={currentUser} />}
               {activeSub === 'market-rates' && <MarketRatesTab currentUser={currentUser} />}
+              {activeSub === 'collars' && <CollarsAdminTab currentUser={currentUser} />}
             </div>
           </div>
         </main>

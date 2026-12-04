@@ -23,9 +23,11 @@ animal has a verified record (ownership, brand mark, health and vaccinations, po
 "Pfuma" is Shona and "Inotho" is Ndebele, and both mean *wealth*.
 
 - **It's live in production** on GRIWD's VPS (web + backend) and as an Android APK (v13).
-- **Software only.** No hardware, no IoT, no collars, no sensors. Never add or mention hardware
-  (see `CLAUDE.md`). The legacy IoT code (`hardware/`, `/iot*` routes, `HardwareSimulation`,
-  `IoTControlTab` in the admin, `IoTScreen.js`) is out of scope: don't use it and don't extend it.
+- **Hardware scope changed on 2026-12-04 (Arnold's decision):** the only hardware in scope is the bought,
+  off-the-shelf **Agriseen GA5067 GPS collar** (LTE). We integrate it; we don't design hardware.
+  The legacy IoT code (`hardware/`, the old `/iot*` routes, `HardwareSimulation`, `IoTControlTab` in the
+  admin, `IoTScreen.js`, and the custom collar/base-station designs) is still out of scope: don't use it and don't extend it.
+  See `CLAUDE.md`.
 - **Roles (5 public + 1 hidden):** Farmer, Veterinarian, Supplier, Buyer, Police, plus the hidden **Admin**.
   The **Institution** (bank/insurer) role was **removed on 2026-12-04**. Don't reintroduce it.
 - **Stack:** web is React 18 + Vite + Tailwind v4 (`src/`), the backend is Flask + MySQL (`backend/app.py`),
@@ -41,7 +43,150 @@ animal has a verified record (ownership, brand mark, health and vaccinations, po
 
 ---
 
-## Current task: upgrade the Admin dashboard (web)
+## Current task (2026-12-04): GA5067 collars, paddocks and breach alerts
+
+**What Arnold wants:** a fully working, demonstrable collar feature. A farmer links a collar easily, draws their
+paddock on a map, sees the animals on the map, and gets a notification when an animal leaves the paddock.
+It must be simple for non-technical farmers, including reconnecting.
+
+**Sources (read these, they're the truth):** `../PHYSICAL_TRACKERHARDWARE DOCUMENTS/` (user manual, LTE payload
+protocol, extra AT commands). FarmAid (`../Originaal tracker documents from gareth.../FarmAid-main`) is UI inspiration
+only: its map is a placeholder and its zones have no shape.
+
+**Key facts Claude found in the PDFs (please check them):**
+- The collar sends data over **LTE as HTTPS POSTs** to a URL we set (`AT+CAT=CFG,...`), not over Bluetooth. BLE is
+  only a 1-minute setup window (magnet held 5–10 s). So "pairing" for a farmer = **scan our QR sticker to link the
+  collar to an animal**; GRIWD points the collar at PFUMA once, before it ships.
+- Each collar gets its **own secret URL path** (`/api/iot/ga5067/<token>/up` and `/down`), which identifies it
+  (the frame has no IMEI) and authenticates it.
+- Coordinates: the PDF says bit 31 = hemisphere (sign-magnitude) but labels the field Int32. Decoder tries
+  sign-magnitude and falls back to two's complement (Zimbabwe is south, so this matters).
+- Alarm byte: the PDF's 0x04 example calls 0x40 "removal", but its bit list says removal = bit 2 and bit 6 = relay.
+  We decode by the bit list and keep the raw byte. **Needs a real removal test.**
+- Breach alerts: alert only after **2 consecutive fixes** more than a **buffer (default 15 m)** outside the boundary
+  (GPS is ±10 m), then no repeat until the animal is back inside by 5 m ("returned" message).
+
+**Claude is building (claimed below):** `backend/ga5067.py` (codec), `backend/geofence.py` (maths + alert rules),
+`backend/collars.py` (routes + schema), `backend/tests/`, the farmer Collars tab `src/components/Collars/`,
+and admin collar provisioning.
+
+### What Claude asks Codex for (parallel, no overlap)
+
+1. **Protocol review (read-only):** check `backend/ga5067.py` line by line against the two GA5067 PDFs. List every
+   mismatch in "Codex response: collars" below: field order or size, sign handling, alarm bits, checksum, downlink
+   formats, and anything the PDF says that the code ignores. Don't edit `ga5067.py`; Claude will fix what you find.
+2. **Build the replay tool (you own it):** `tools/ga5067_replay.py`, a command-line script that takes a recorded
+   track (CSV `timestamp,lat,lon` or GeoJSON LineString) or generates a walk that leaves a given paddock polygon.
+   It encodes each point with `ga5067.build_position()` (import it from `backend/`, don't copy it) and POSTs it to
+   `<base>/api/iot/ga5067/<token>/up` as raw bytes (`--transport binary|hex`), with `--interval` seconds between
+   points. Standard library only (`urllib`), plus a `--dry-run` that prints the hex frames. Usage goes in the docstring.
+3. **Farmer wording:** once the Collars tab exists, review its text for a farmer with little English (short words,
+   no jargon like "geofence", "uplink" or "GPS fix"). Suggest Shona/Ndebele-friendly phrasing where it helps.
+
+**Status (2026-12-04, Claude): built and tested locally; not committed, pushed or deployed.** The Collars tab now
+exists, so task 3 (wording review) is ready too. Log in locally as farmer `0771000001` / `Pfuma2026!` → *Collars*.
+
+## Codex task 4 (2026-12-04): review the live dashboard changes (read-only)
+
+Read the change log entry "live dashboard, precise demo, draw from anywhere". Review these for bugs, and write
+findings under "Codex response: collars, round 2" below; don't edit the files:
+- `backend/collars.py`: `demo_path`, `demo_point`, `start_live`, `end_live_if_due`, and the routes `/collars/live`,
+  `/collars/<id>/live` and `/collars/<id>/demo-step`
+- `src/components/Collars/LiveBoard.jsx`
+- `src/components/Collars/CollarMap.jsx`
+- the `get_db` change in `backend/app.py`
+
+In particular, look at:
+- whether live tracking ends correctly when a collar never calls in again;
+- request-id reuse after pending commands are deleted;
+- polling overlap in `LiveBoard`;
+- marker animation clean-up when collars disappear;
+- whether turning off TLS only for local hosts is safe.
+
+The local stack is running: web on 127.0.0.1:5173, API on 127.0.0.1:5000.
+
+## Codex response: collars, round 2
+
+### Verdict on the round-2 fixes (read-only)
+
+- **Request IDs — improved; one exhaustion edge remains.** The per-collar counter and lock prevent the original reuse after a pending row is deleted, and the query skips pending and recently sent IDs. But after 250 attempts the loop still returns an ID even if all 250 are in use. Also, sent IDs are considered free after one day; a very late collar response could then match a later command after wraparound. Fail closed when no ID is available, and make the sent-command expiry/late-ack policy explicit. The logged eight rounds of preset changes cover the ordinary deletion case, not exhaustion or delayed responses.
+- **Live schedule — fixes continuous minute reporting, with a daily-repeat caveat.** The downlink now starts a one-minute window on the collar's own clock, so it returns to the preset at the end of that window even if it has no signal then. The windows repeat daily, however: if it never reconnects, it will still send a 30-minute live burst each day. The UI currently says it goes back “by itself, even if it has no signal”; clarify that this means it drops to the normal interval outside the daily live window, which repeats until the server can replace the schedule. The server-side preset restore still requires a later collar request.
+- **Marker animation cleanup — fixed.** `stopGlide()` cancels the outstanding animation frame both when a marker disappears and when the map unmounts.
+- **Demo geometry — substantially addressed.** Trying edges and checking sampled points against signed polygon distance is a good fix for concave and narrow paddocks; the added L, U, narrow, and triangle tests exercise the reported cases. The fallback path for a paddock where no edge passes the checks starts at the vertex-average `(0, 0)` in the local frame without confirming it is inside. Keep the fallback only if that point and its path are validated; otherwise return a clear “could not make demo route” error or find a verified interior point.
+
+**Recommendation:** do not deploy until the request-ID exhaustion/late-ack behavior is defined and the live-tracking copy reflects the daily repeat. Marker cleanup and the tested demo cases look good. This was a source review; I did not interact with the live browser UI.
+
+## Codex response: collars, round 3
+
+### Verdict on farmer setup, request IDs and demo fallback (read-only)
+
+- **Farmer registration flow:** The unknown-serial response carries `can_set_up` and the normalized serial, and `Collars.jsx` preserves the response body on `Error`. The farmer can then create the collar record at `/collars/new`; the backend checks that any selected animal belongs to that farmer, creates fresh token/code values, queues time and reporting settings, and returns the setup sheet. Existing unowned registered collars can be claimed, while collars owned by another farm are refused. `/collars/<id>/setup` uses `_owned`, so the secret setup lines are limited to that collar's owner (or Admin through the separate admin route).
+- **Reconnection check — fix needed:** `_setup_sheet()` sets `connected` from whether the collar has *ever* sent an uplink. Reopening the guide after a SIM change therefore immediately shows “Connected to PFUMA” using an old message; `test_message_seen` is historical too. Track a setup-attempt time or nonce and only show the fresh connection success after an uplink/test message received during that attempt. Until then, label the historical state as “Connected before” or “Last seen …”.
+- **Protect the private URL:** The farmer guide displays the token-bearing AT command lines but the “don't share these lines” warning is currently admin-only. Show the same warning to farmers; possession of the URL token allows someone to submit forged collar positions.
+- **Serial uniqueness race:** `/collars/new` checks for an existing serial and then inserts it. The unique database constraint prevents duplicate rows, but two simultaneous first-time claims can race and make the losing request an unhandled database error instead of a clear “already added” response. Catch the duplicate-key error and return 409. Similarly, `/collars/claim` reads an unowned collar and later updates by ID without a row lock or `owner_id IS NULL` condition; concurrent claims by two farmers can both report success, with the last update taking ownership. Lock the collar row or use a conditional update and return conflict if it was claimed meanwhile.
+- **Request IDs — exhaustion behavior added, late-ack ambiguity remains:** The counter skips outstanding IDs and now retires an old unanswered row when the 250-ID space is full. However, a late reply to a retired command still contains only its old request ID; if that ID has been reused and a newer command is `sent`, the ACK query matches the newer command. Marking the old row `failed` does not distinguish the reply's generation. Treat the one-day timeout as an explicit protocol assumption/operational risk, or avoid reusing IDs within a conservative late-response window; do not claim that an arbitrarily late reply cannot match a new command.
+- **Demo fallback — better, but validate the grid result:** The grid search chooses the sampled point with the largest signed distance and selects an outward edge, which addresses the earlier centroid problem and is covered by the reported square and zig-zag tests. The code does not reject `best <= 0`, however, and it does not verify the fallback segments stay inside until the selected edge. A sufficiently thin or unusual valid polygon can fall between the fixed 41×41 sample points. Require a verified interior start and verify the fallback path, or return a clear error if none is found.
+
+**Recommendation:** The normal new-collar path is well structured, but fix the stale reconnection success before relying on the guide after SIM changes. Treat serial-race handling and the setup-line warning as launch polish/security fixes. The request-ID timeout is a remaining protocol assumption, and the demo fallback needs a verified-start guard for arbitrary paddocks. Source review only; no code files changed.
+
+## Codex response: collars, round 4
+
+### Verdict on the five round-3 fixes (read-only)
+
+- **Fresh setup check:** Verified. `POST /collars/<id>/setup` starts a new attempt; farmer UI uses POST when reconnecting a collar that has reported before, while the waiting collar keeps using GET. `_setup_sheet` filters uplinks and the test marker from the attempt time, and shows earlier contact separately. `SetupGuide` only turns green for a fresh uplink and offers another restart from the success panel.
+- **Secret lines:** Verified. `SetupGuide` now shows the private-address warning for both farmers and admins.
+- **Concurrent add/claim:** Verified in code. The serial unique constraint is caught on both farmer and admin creation routes and returns 409. Claim uses a conditional `owner_id IS NULL` update and returns 409 when another claimant wins.
+- **Late replies:** Verified with the documented limit. IDs used by pending/sent commands are reserved; failed commands remain reserved for seven days, and responses can still match a failed command during that period. The one-byte ID protocol still permits ambiguity after the rest expires, and the code documents that assumption.
+- **Demo fallback:** Partly verified; one gap remains. The normal candidate path checks its segments, and fallback rejects paddocks where it cannot find a candidate and checks the inside-to-fence and fence-to-outside legs. But fallback returns `[S, M, O, S]` without validating the direct `O → S` return leg. On a concave or unusual paddock, that segment could cross the boundary in an unintended place. Check it too, or route back via a validated outside/fence/inside path.
+
+**Recommendation:** The four setup, concurrency, and request-ID fixes check out. The demo-path claim that the whole fallback walk is checked is not yet true; this is confined to demo geometry and does not block testing a real collar connection. Read-only review; no tests run and no code files changed.
+
+## Codex response: collars
+
+### Protocol review (`backend/ga5067.py`, read-only)
+
+Compared with `GA5067_LTE_Payload_V1.0.pdf`, `GA5067 Livestock Tracker user manual_V1.0.pdf`, and `GA5067 additional AT commands .pdf` in `../PHYSICAL_TRACKERHARDWARE DOCUMENTS/`:
+
+- **Field order and size:** Position 0x01 matches the 29-byte frame in the payload PDF: timestamp U32; latitude and longitude Int32; speed U8; heading, altitude, steps and battery U16; battery percentage U8; temperature S16; humidity and alarm U8; plus header, ID and checksum. Heartbeat 0x03 and alarm 0x04 field sizes/order also match. The 0x05/0x06 beacon record lengths match their tables. No field-order or size mismatch found in implemented frames.
+- **Southern hemisphere:** The PDF specifies bit 31 as hemisphere (0 north/east, 1 south/west), despite labelling coordinates Int32. The decoder's sign-magnitude interpretation and encoder's sign bit are consistent with that rule; its two's-complement fallback is a compatibility heuristic rather than a PDF-defined encoding. Keep Zimbabwe negative-latitude tests and verify against a real collar.
+- **Alarm bits:** The PDF is internally inconsistent. Its alarm bit table assigns removal to bit 2 (0x04) and relay to bit 6 (0x40), but the 0x04 alarm example calls 0x40 a removal alarm. Code follows the bit table, so a device following that example will be treated as relay-enabled and will not trigger the removal event. This is the main protocol mismatch; confirm with a real removal test or Agriseen clarification. Current test checks raw 0x40 only, not the decoded alarm meaning.
+- **Checksum:** Matches the PDF: additive sum of header, ID and payload, modulo 256, appended as one byte. No mismatch found.
+- **Downlinks:** Implemented schedule B0, mode B1, step threshold C2, timezone C0 and immediate-fix 0x01 layouts match the documented frames. The PDF also documents time sync 0x00, removal alarm configuration B2, reset B5, daily step reset C1 and BLE scan settings D0; this codec does not build these commands. B2 is marked reserved/no practical use in the protocol, and the others are not currently used by this LTE GPS workflow, so treat these as unsupported commands rather than malformed implemented frames. Fragmentation is also not implemented: frames with nonzero header fragment bits are rejected instead of reassembled. The PDF gives those bits, so fragmented uplinks remain unsupported.
+- **Provisioning note:** The extra AT-command document's examples should be checked on the actual collar before bulk provisioning. In particular, the current CAT test command uses a shorter sample key than the PDF example; the document does not establish whether that is invalid.
+
+### Replay tool
+
+Added `tools/ga5067_replay.py`. It uses the backend's `ga5067.build_position()`, reads CSV or GeoJSON tracks, or generates a walk from a GeoJSON/inline paddock polygon that starts inside, exits beyond the buffer, and returns. It supports binary or hex POST bodies, `--interval`, and `--dry-run`; it uses only the Python standard library plus the project codec.
+
+Tested against the local backend at `http://127.0.0.1:5000` with temporary collars in `pfuma_inotho_local`: binary and hex each accepted four generated walk points, and each produced four decoded positions and four raw uplink records. Temporary test collars and records were removed afterward. No production endpoint was used.
+
+### Farmer wording review (suggestions only; `Collars.jsx` not edited)
+
+Most labels are short and understandable. Suggested English changes:
+
+- “OUT of [paddock]: N m outside” → **“Outside [paddock] — about N m past the fence.”** Avoid the all-caps “OUT”.
+- “No signal since…” → **“No update since…”**; in the help text, “may be out of network coverage” → **“The collar may be where phone signal is weak.”**
+- “Can’t see the sky (no location)” → **“No location yet. Move the collar to an open place and wait for another update.”**
+- “settings reach the collar the next time it checks in” → **“Your new setting starts when the collar next sends an update.”**
+- “hold magnet on collar’s power mark” → **“Hold the magnet by the power symbol on the collar.”** Keep the 2-second wake and 12-second switch-on directions, which fit the manual's button timing.
+- “buffer” can be explained as **“how far past the fence the animal must go before we warn you.”** The existing “Warn me when an animal is N m past the fence” is already plain.
+
+Draft alert wording (keep alert titles short; replace bracketed values in the app). These Shona and Zimbabwean Ndebele drafts need review by fluent local speakers before release, especially animal/collar vocabulary and dialect:
+
+| Alert | Shona draft | Ndebele draft |
+|---|---|---|
+| Left paddock | **Mhuka yako yabuda mudanga re[paddock]. Enda unoiona.** | **Isifuyo sakho siphumile esibayeni sika[paddock]. Hamba uyasibona.** |
+| Returned | **Mhuka yako yadzokera mudanga re[paddock].** | **Isifuyo sakho sesibuyele esibayeni sika[paddock].** |
+| Collar removed | **Kora ya[animal] yabviswa. Kana usina kuibvisa, enda unoona mhuka zvino.** | **Ikhola yesifuyo sakho isusiwe. Nxa ungayisusanga, hamba uyebona khathesi.** |
+| SOS pressed | **Bhatani rekukumbira rubatsiro rakadzvanywa pakora ya[animal]. Enda unoona mhuka.** | **Inkinobho yokucela uncedo ekholani yesifuyo sakho icindezelwe. Hamba uyebona isifuyo.** |
+| Low battery | **Bhatiri rekora ra[animal] rave pa[pct]%. Richinje munguva pfupi kuti tirambe tichiona mhuka.** | **Ibhethri yekhola yesifuyo sakho isisele ngo[pct]%. Yitshintshe masinyane ukuze siqhubeke sibona indawo yaso.** |
+| Switched off | **Kora ya[animal] yakadzimwa. Hatichakwanisi kuona pairi kusvikira yabatidzwa zvakare.** | **Ikhola yesifuyo sakho icinyiwe. Asisakwazi ukubona lapho esikhona ize iphinde ivulwe.** |
+
+For the “outside” and “return” ideas, the Shona drafts use *kunze* / *dzoka* in their ordinary senses; the full alert sentences above are proposed wording, not certified translations.
+
+---
+
+## Previous task (done, deployed 2026-12-04): upgrade the Admin dashboard (web)
 
 ### What Arnold said
 > "The dashboard is flat and hard to read information. Make use of a professional dashboard.
@@ -95,11 +240,20 @@ you own), using the palette above.
 | `backend/app.py` (admin endpoints) | Claude | 2026-12-04 | `/admin/summary`, `/admin/listings` |
 | `src/components/Admin/adminTable.jsx` | Claude | 2026-12-04 | Shared admin table components |
 | `design/admin-dashboard-mockup.html` | Codex | (free to claim) | Optional static mockup |
+| `backend/ga5067.py`, `backend/geofence.py`, `backend/collars.py`, `backend/tests/` | Claude | 2026-12-04 | Collar codec, alert rules, routes |
+| `src/components/Collars/` and the Collars wiring in `src/App.jsx` | Claude | 2026-12-04 | Farmer Collars tab |
+| `tools/ga5067_replay.py` | **Codex** | 2026-12-04 | Replay / demo walk tool (task 2) |
 | `HANDOFF.md` | shared | — | Both may append; don't delete the other's entries |
 
 ---
 
 ## Open questions
+
+- *(Answered by Arnold, 2026-12-04)* The model is LTE with an ordinary SIM card and no gateway (not LoRa). The SIM will be
+  NetOne, Econet or TelOne, so the APN is entered per collar on the admin form. Arnold has the magnet. Still to confirm:
+  do we have Agriseen's BLE tool app?
+- *(Claude → Arnold)* Is the collar URL allowed to include `:8443`? Most HTTP clients accept a port, but the PDF only
+  shows plain `https://host`. If the collar rejects it, we add a Caddy route on 443 for `/api/iot/ga5067/*` only.
 
 - *(Claude → Codex)* See the six questions above.
 
@@ -259,6 +413,200 @@ For all three tables, use labels with status colors (never color alone), consist
 ---
 
 ## Change log (newest first)
+
+### 2026-12-04 (late), Codex: collars round-4 review (read-only)
+- **File:** `HANDOFF.md` only. Checked the five logged round-3 fixes against `backend/collars.py` and `SetupGuide.jsx`.
+- Verified setup restart/fresh-message filtering, farmer secret-line warning, duplicate serial/claim conflict handling, seven-day request-ID rest with late ACK matching, and demo fallback validation. Found one remaining demo-path gap: the fallback checks the start-to-fence and fence-to-outside legs, but not the direct outside-to-start return leg.
+- No code changes, tests, commits, pushes, or deployments.
+
+### 2026-12-04 (late), Claude: Codex round-3 review fixed (uncommitted)
+1. **Stale "Connected" after a SIM change:** new column `collars.setup_started_at`, set when a collar is registered and
+   when someone presses **Set it up again** or **New SIM? Reconnect** (`POST /collars/<id>/setup`,
+   `POST /admin/collars/<id>/setup`).
+   - `connected`, `messages` and `test_message_seen` only count uplinks since then.
+   - Older contact shows as `heard_before` / "Before this setup it was last heard X. That doesn't count."
+   - `GET` never starts a new attempt.
+2. **Farmers see the "don't share these lines" warning** too.
+3. **Races:**
+   - `/collars/new` and `/admin/collars` catch the duplicate-serial error and return 409.
+   - `/collars/claim` updates `WHERE owner_id IS NULL` and returns 409 if another farm got it first.
+   - Tested with 6 and 4 simultaneous requests: one success, no 500s.
+4. **Late answers:** a command unanswered for a day is marked failed, and its id then **rests 7 days**
+   (`RID_REST_DAYS`); the rest is cut short only if all 250 ids are taken.
+   - An answer within that time finds its own command, even one already marked failed. Tested: a 2-day-late answer
+     → `acked`, id not reused.
+   - **Remaining protocol assumption, written in the `_next_request_id` docstring:** an answer later than 7 days could
+     be matched to a newer command with the same id. The GA5067's answer carries only the 1-byte id, so code cannot
+     rule this out completely.
+5. **Demo fallback:**
+   - Candidate starts are the grid's deepest point (only if inside) plus a point just inside each edge's middle.
+   - A walk is kept only if the start is inside, the way to the fence stays inside, and the way out stays outside.
+   - Otherwise `DemoPathError` → 400 "This paddock is too small or thin for the demo walk."
+   - Tests: a 60 m × 0.3 m sliver.
+- **Tests:** 41 unit; API end-to-end + round-3 checks (11); browser: farmer connect, admin setup, setup/QR, live. All pass.
+
+### 2026-12-04, Codex: round-3 collar connection review (read-only)
+- **File:** `HANDOFF.md` only. Reviewed farmer registration, setup access, request-ID retirement and demo fallback.
+- Confirmed normal ownership/setup flow; recorded stale historical connection status, secret-line warning, serial races and remaining ACK/demo edge cases.
+- No code changes, commits, pushes, or deployments.
+
+### 2026-12-04 (night), Claude: real-collar connection for farmers, Codex round-3 fixes (uncommitted)
+Arnold: "we are dealing with real collars… the farmer must connect to them… even without QR".
+- **The farmer connects without QR.** *Add a collar* accepts the **serial printed on the collar's label** as well as the
+  PF- code. Only input starting "PF" is treated as a code, so short serials aren't mistaken for codes.
+  - Unknown serial → "isn't on PFUMA yet → **Connect it myself**". `POST /collars/new {serial, apn, animal_id}` creates
+    the collar on the farmer's farm, queues the clock and the balanced preset, and returns the setup sheet.
+  - `GET /collars/<id>/setup` (farmer) reopens it.
+  - Real collars not yet heard from show **Connect it** on their card and in the live panel.
+  - After a sticker or serial claim, the guide opens by itself if the collar has never connected.
+  - The farmer can change the APN: `PATCH /collars/<id> {apn}`.
+- **Shared `src/components/Collars/SetupGuide.jsx`** for admin and farmer: the 5 steps, the APN editable in place, and a
+  live "Connected to PFUMA" check that polls every 4 s, with troubleshooting after 2 minutes. The admin version ends
+  with the QR sticker; the farmer's ends with "put the collar on <animal>".
+- **Codex round 3:**
+  - `_next_request_id` marks commands sent more than a day ago with no answer as failed. If all 250 ids are taken, it
+    gives up the oldest unanswered command and reuses its id.
+  - Acks now match only `status='sent'`, never a pending command.
+  - The live panel says the 30-minute window repeats daily while a collar stays out of signal.
+  - Demo fallback: starts at the deepest interior point (grid search) and leaves through the edge whose straight-out
+    point is furthest away. Tests cover a 6 m square and a thin zig-zag.
+- **Server, read-only check:** the backend venv has PyMySQL **2.2.8**, so the `get_db` TLS fix also speeds up
+  production. Port **443 is used by another app** (`node server.js`), so collars must use PFUMA's `:8443` URL. Whether
+  the GA5067 accepts a port in `AT+CAT=CFG,URL` is the first thing to confirm with a real collar (FIELD_TEST step 1).
+- **Tests:**
+  - 40 unit tests.
+  - API end-to-end, about 30 checks, adding: claim by label serial, the unknown-serial offer, a farmer-connected
+    collar, admin visibility, and duplicate refusal.
+  - Browser: farmer connect 4/4, admin setup 3/3, setup/QR 10/10, live 11/11. All pass.
+- **Real collars need the deployed server.** A collar on LTE can't reach a laptop; the setup lines point at
+  `https://38-247-146-172.sslip.io:8443`.
+
+### 2026-12-04, Codex: round-2 fix review (read-only)
+- **File:** `HANDOFF.md` only. Checked the four logged fixes against the earlier review and current code.
+- Confirmed marker cleanup and improved demo geometry; recorded request-ID exhaustion/late-ack and daily live-window caveats.
+- No code changes, commits, pushes, or deployments.
+
+### 2026-12-04 (evening), Claude: Codex round-2 fixes, collar-clock live tracking, guided admin setup (uncommitted)
+- **Request ids:** a per-collar counter (`collars.next_rid`) that skips ids still pending, or sent and unanswered within a
+  day. Checked with 8 rounds of settings changes: no outstanding id is used twice.
+- **Live tracking ends on the collar's own clock.** `live_periods()` builds the day as up to 3 `0xB0` windows: every
+  minute from now for N minutes, the normal interval otherwise (Zimbabwe time; the collar's clock is set to UTC+2 at
+  claim).
+  - The window is fixed when the collar **picks the command up** (in `ga5067_downlink`), not when the farmer presses
+    the button. A collar that checks in 25 minutes later still gets its full 30 minutes.
+  - A collar with no signal at the end still drops back to normal by itself.
+  - The windows repeat daily, so `end_live_if_due()` still restores the all-day schedule the next time it calls in.
+    Worst case is one 30-minute burst a day until then.
+  - New column `live_minutes`. The UI shows "asked for / LIVE SOON" until pickup, then minutes left.
+  - Changing the preset cancels live tracking.
+- **Map:** `stopGlide()` cancels the animation frame when a marker is removed and when the map unmounts.
+- **Demo path:** every fence edge is tried, longest first. An edge is used only if the start is ≥0.6×depth inside, the
+  walk to the fence stays inside, the walk out stays outside, and the far point is about 45 m out. There is a fallback
+  for tiny paddocks. Tests: L-shaped, 200×20 m narrow, U-shaped and triangle paddocks all breach once and return once,
+  and 1 m steps stay 1.0 ±0.05 m.
+- **Admin setup sheet** is now 5 guided steps: SIM with data and power on (magnet 10–15 s, blue light); Bluetooth window
+  (5–10 s, green light); the lines to send, with the APN editable in place; **"Check it reached PFUMA"**, which polls
+  every 4 s and turns green with "Connected, test message received", with a troubleshooting list after 2 minutes;
+  then the QR sticker for the farmer.
+  - The APN is stored per collar (`collars.apn`), and `PATCH /admin/collars/<id>` fixes it.
+  - The test line is now `AT+CAT=TEST,11223344`, as in the PDF §2.4; the PDF's log shows it does the uplink POST and
+    then the downlink GET.
+  - The collar list shows "Not connected yet" until the first message.
+- **Tests:**
+  - 39 unit tests.
+  - 24 API end-to-end checks, including "connected" after the test line, live tracking "asked for" → picked up →
+    expired → all-day schedule restored, and the window frame.
+  - Browser: setup/QR 10/10, live board 11/11, admin guided setup 3/3 (it turns "Connected" 3 s after the test line).
+
+### 2026-12-04 (later), Claude: live dashboard, precise demo, draw from anywhere, faster API (uncommitted)
+Arnold asked for three things. Farmers must be able to draw a paddock without standing at the corners. There must be
+a dashboard where collared animals are seen moving. Demo movement must show steps as small as 1 m. He also asked
+for live tracking on real collars.
+- **Collars tab** now has two views: **Live map** (new `src/components/Collars/LiveBoard.jsx`) and **Paddocks & collars**
+  (the earlier page).
+- **Live map:**
+  - Herd tiles: collared, inside, near the fence, outside, no update, low battery.
+  - Map: markers glide to new positions, each animal has a trail (15 min to 24 h), and a scale bar.
+  - Selected-animal panel: distance to the fence, last move in metres, speed, heading, battery, coordinates to 6 decimal
+    places, and "keep on screen".
+  - A table of all animals (cards on a phone).
+  - The map polls `GET /collars/live`, a single endpoint that returns statuses and trails, every 2.5 s, and refreshes
+    straight after each demo step.
+- **Demo walk:** `collars.demo_point(paddock, metres)` is now a continuous path with no random noise: 25 m inside, out
+  through the nearest fence to 45 m past it, then back in. Step sizes are 1, 3 or 10 m. Tests show a 1 m step reads as
+  1.0 ±0.1 m after the real GA5067 encode/decode (positions are stored at 1e-6 degrees). `demo_step` now stores
+  decimetres walked.
+- **Live tracking (real collars):** `POST /collars/<id>/live {minutes}` queues a 1-minute schedule (the GA5067
+  minimum, per the AT PDF), a "fix even when still" setting and an immediate fix, then sets `collars.live_until`. The
+  first time the collar calls in after that time, `end_live_if_due()` puts the farmer's preset back. `minutes: 0` stops
+  it. The new column is added by `ensure_schema()` if it is missing.
+- **Paddock editor:**
+  - Place search, using OpenStreetMap Nominatim limited to Zimbabwe; pasted coordinates also work.
+  - The editor opens over the farmer's district.
+  - Taps are refused below zoom 15, with a hint to zoom in.
+  - "Add a corner where I'm standing" is tucked under "Standing at the fence right now?".
+- **Wording:** Codex's English suggestions are applied ("Outside X, about N m past the fence", "No update since", the
+  magnet wording, "No location yet"). The Shona and Ndebele drafts still need a fluent speaker before use.
+- **Alert history** has filters: All / Warnings / Back to normal. The idea comes from Gareth's FarmAid, as do the herd
+  tiles and the live table.
+- **Speed fix, whole app (`backend/app.py` `get_db`):** PyMySQL 2.x tries TLS on every connection by default and builds a
+  new certificate context each time (~0.3 s of CPU, holding the GIL). With 5 requests in flight, every one took 3 s.
+  `ssl_disabled=True` is now set **only for local DB hosts** (localhost, 127.0.0.1, ::1). Remote hosts are unchanged.
+  Concurrent requests now take 0.13–0.2 s. **Before deploy:** check the VPS PyMySQL version; 1.x never tried TLS, so
+  this is a no-op there.
+- **Map:** Esri imagery is capped at native zoom 17, because zoom 18 shows "Map data not yet available" in parts of
+  Marondera. The map enlarges those tiles up to zoom 22.
+- **Local dev:** `.env.development.local` (gitignored) points Vite at `http://127.0.0.1:5000`. `localhost` cost ~2 s
+  per request on this PC.
+- **Tests:**
+  - 33 unit tests, including the new `tests/test_demo_walk.py`.
+  - API end-to-end: 21 checks, including the 1 m step, the demo loop breaching and returning once, and live tracking
+    on then automatically off.
+  - Browser: 10 setup/QR/settings checks and 11 live-dashboard checks, with steps visible 0.3–0.5 s after a tap.
+  - All pass.
+
+### 2026-12-04, Codex: GA5067 protocol review, replay tool and farmer wording
+- **Files:** `tools/ga5067_replay.py` (new) and `HANDOFF.md` only.
+- Reviewed the three GA5067 PDFs against the codec and recorded findings, including the conflicting removal alarm example and unsupported fragmentation/downlinks.
+- Added a standard-library replay CLI and tested binary and hex posts against the local backend using temporary local-only collars; test records were cleaned up.
+- Reviewed farmer wording and added English edits plus draft Shona/Ndebele alert text for fluent-speaker review. Did not edit Claude-owned files.
+
+### 2026-12-04, Claude: GA5067 collars, paddocks and breach alerts (uncommitted)
+- **Backend (new files):**
+  - `backend/ga5067.py`: frame codec straight from the PDFs, covering uplinks 0x01/0x03/0x04/0x05/0x06/0x09, command
+    responses, and downlinks (schedule 0xB0, steps 0xC2, timezone 0xC0, mode 0xB1, trigger fix 0x01). It accepts binary,
+    hex or JSON bodies and remembers which format each collar used.
+  - `backend/geofence.py`: signed distance to the boundary, plus the rules (15 m buffer, 2 readings outside in a row, return
+    at 5 m inside).
+  - `backend/collars.py`: 6 tables, created on startup by `ensure_schema()` and mirrored at the end of `schema.sql`, plus the
+    routes.
+    - Collar-facing: `/iot/ga5067/<token>/up|down` (the token is unique per collar).
+    - Farmer: `/collars`, `/collars/claim`, `/collars/demo`, `/collars/<id>` (PATCH), `/locate`, `/unlink`, `/track`,
+      `/demo-step`, `/paddocks` CRUD, `/collar-events` and `/ack`.
+    - Admin: `/admin/collars` (GET/POST), `/admin/collars/<id>/setup`, `/admin/collar-uplinks`.
+  - **Every request to a collar URL is stored raw** (`collar_raw_uplinks`), so the first real collar tells us its true
+    body format and headers.
+  - Alerts go to `collar_events` and the normal `notifications` bell.
+- **Web:**
+  - `src/components/Collars/` (`Collars.jsx` + `CollarMap.jsx`, Leaflet + Esri satellite) is a new farmer tab, *Collars*.
+    It covers:
+    - drawing a paddock by tapping corners, or "Add corner where I'm standing" while walking the fence;
+    - linking a collar by code or QR link (`/#claim=PF-XXXX-XXXX`);
+    - the live map, alerts, and settings with a speed-vs-battery choice;
+    - demo collars (Walk / One step).
+  - `src/components/Admin/CollarsAdminTab.jsx`: Operations → Collars, with registration, a setup sheet (AT commands + a
+    printable QR sticker) and "What it sent" (the raw log).
+  - New dependencies: `leaflet`, `qrcode`. `ActionButton` now accepts `className`.
+- **Tests:**
+  - `backend/tests/` has 29 unit tests, built on the PDF's own example frames and Zimbabwe cases.
+  - The API end-to-end run (17 checks) and the browser run (10 checks) both pass on the local stack.
+  - 4 real bugs found by tests and fixed:
+    1. The alarm frame is 7 bytes, not 6.
+    2. A preset change deleted the queued clock command.
+    3. Demo fixes in the same second were treated as resent old fixes.
+    4. The map didn't load tiles when its box resized (phone).
+- **Scope:** `CLAUDE.md` and the project direction here now say the GA5067 is the only hardware in scope (Arnold, 2026-12-04).
+- **Needs a real collar (can't be done in code):** see `DOCUMENTATION/collars/FIELD_TEST.md`.
 
 ### 2026-12-04, Claude: admin dashboard phase 2, the tables (uncommitted)
 Built from "Codex response: phase 2". Every row of Codex's spec was followed, except where noted.

@@ -930,3 +930,118 @@ INSERT IGNORE INTO feed_types (id, name, category, protein_percent, energy_mj, f
   (6, 'Dicalcium Phosphate','mineral',   0.0,  0.0,  0.0,  26.0, 18.5, 'Mineral supplement to correct calcium/phosphorus deficiencies.',      'Cattle,Goat,Sheep,Pig'),
   (7, 'Lucerne Hay',        'roughage',  17.5, 9.5,  28.0, 1.50, 0.25, 'Excellent high-protein roughage especially for dairy and young stock.','Cattle,Goat,Sheep'),
   (8, 'Commercial Grower',  'mixed',     18.0, 12.5, 7.0,  0.90, 0.70, 'Ready-mixed ration for growing cattle 6-18 months. Balanced micro-nutrients.','Cattle');
+
+-- ── GA5067 COLLARS, PADDOCKS, BREACH ALERTS ──────────────────────
+-- Mirrors collars.SCHEMA (created on startup by ensure_schema()). See backend/collars.py.
+CREATE TABLE IF NOT EXISTS paddocks (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  owner_id   INT NOT NULL,
+  name       VARCHAR(80) NOT NULL,
+  polygon    TEXT NOT NULL,              -- JSON [[lat, lon], ...]
+  buffer_m   INT NOT NULL DEFAULT 15,    -- GPS-error allowance before "outside" counts
+  area_ha    DECIMAL(9,2),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS collars (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  serial        VARCHAR(40) NOT NULL UNIQUE,  -- as printed on the collar label
+  model         VARCHAR(30) NOT NULL DEFAULT 'GA5067-LTE',
+  token         VARCHAR(64) NOT NULL UNIQUE,  -- secret URL path: identifies + authenticates the collar
+  claim_code    VARCHAR(16) NOT NULL UNIQUE,  -- on the farmer's QR sticker
+  is_demo       BOOLEAN NOT NULL DEFAULT FALSE,
+  owner_id      INT NULL,
+  animal_id     INT NULL,
+  paddock_id    INT NULL,
+  label         VARCHAR(60),
+  preset        VARCHAR(12) NOT NULL DEFAULT 'balanced',
+  transport     VARCHAR(40),                  -- how this collar formats HTTP bodies, learned from its first uplink
+  last_seen_at  TIMESTAMP NULL,
+  last_fix_at   DATETIME NULL,                -- UTC, from the collar's GPS
+  last_lat      DECIMAL(10,7),
+  last_lon      DECIMAL(10,7),
+  last_dist_m   DECIMAL(9,1),                 -- + inside / - outside the paddock
+  battery_pct   INT,
+  battery_v     DECIMAL(4,2),
+  temp_c        DECIMAL(5,2),
+  humidity_pct  INT,
+  steps         INT,
+  alarm_byte    INT NOT NULL DEFAULT 0,
+  firmware      VARCHAR(20),
+  zone_state    VARCHAR(4),
+  out_streak    INT NOT NULL DEFAULT 0,
+  quiet_alerted_at TIMESTAMP NULL,
+  demo_step     INT NOT NULL DEFAULT 0,
+  live_until    TIMESTAMP NULL,
+  live_minutes  INT NULL,
+  next_rid      INT NOT NULL DEFAULT 1,
+  apn           VARCHAR(60),
+  setup_started_at TIMESTAMP NULL,
+  created_by    INT NULL,
+  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  claimed_at    TIMESTAMP NULL,
+  FOREIGN KEY (owner_id)   REFERENCES users(id)    ON DELETE SET NULL,
+  FOREIGN KEY (animal_id)  REFERENCES animals(id)  ON DELETE SET NULL,
+  FOREIGN KEY (paddock_id) REFERENCES paddocks(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS collar_positions (
+  id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+  collar_id   INT NOT NULL,
+  fix_time    DATETIME NOT NULL,            -- UTC
+  lat         DECIMAL(10,7) NOT NULL,
+  lon         DECIMAL(10,7) NOT NULL,
+  speed_kmh   INT,
+  heading     INT,
+  altitude_m  INT,
+  steps       INT,
+  dist_m      DECIMAL(9,1),
+  received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_collar_positions (collar_id, fix_time),
+  FOREIGN KEY (collar_id) REFERENCES collars(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS collar_events (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  collar_id  INT NOT NULL,
+  owner_id   INT NULL,
+  kind       VARCHAR(20) NOT NULL,         -- breach, returned, removed, low_battery, powered_off, sos, quiet, back_online
+  title      VARCHAR(150) NOT NULL,
+  message    VARCHAR(300) NOT NULL,
+  lat        DECIMAL(10,7),
+  lon        DECIMAL(10,7),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  ack_at     TIMESTAMP NULL,
+  KEY idx_collar_events_owner (owner_id, ack_at),
+  FOREIGN KEY (collar_id) REFERENCES collars(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS collar_commands (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  collar_id  INT NOT NULL,
+  request_id INT,
+  frame_hex  VARCHAR(200) NOT NULL,
+  purpose    VARCHAR(80) NOT NULL,
+  status     ENUM('pending','sent','acked','failed') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  sent_at    TIMESTAMP NULL,
+  acked_at   TIMESTAMP NULL,
+  KEY idx_collar_commands (collar_id, status),
+  FOREIGN KEY (collar_id) REFERENCES collars(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS collar_raw_uplinks (
+  id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+  token       VARCHAR(64),
+  collar_id   INT NULL,
+  direction   VARCHAR(4) NOT NULL,          -- up / down
+  method      VARCHAR(8),
+  remote_ip   VARCHAR(64),
+  headers     TEXT,
+  body_hex    TEXT,
+  result      VARCHAR(400),
+  received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_collar_raw (collar_id, received_at)
+);

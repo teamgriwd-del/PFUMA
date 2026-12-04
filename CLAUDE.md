@@ -1,10 +1,14 @@
 # PFUMA/INOTHO — project rules for AI assistants
 
-## No hardware. Ever.
+## Hardware: only the GA5067 collar
 
-PFUMA/INOTHO is a **software-only platform** (web app, mobile app, backend). There is no
-hardware in the product: no IoT, no collars, no base stations, no sensors, no GPS/LoRa tracking,
-no ear-tag readers.
+**Scope change, 2026-12-04 (Arnold's decision):** PFUMA/INOTHO integrates one bought, off-the-shelf
+device, the **Agriseen GA5067 GPS livestock collar (LTE)**, for paddock boundaries and breach alerts
+(`backend/ga5067.py`, `backend/geofence.py`, `backend/collars.py`, `src/components/Collars/`). We don't
+design or build hardware.
+
+Everything else below still applies to all **other** hardware: no custom collars, no base stations,
+no LoRa gateways, no sensors, no ear-tag readers.
 
 - **Never mention, describe, pitch, budget or document hardware or IoT** in anything you write
   about PFUMA: READMEs, platform docs, funding papers, pitch material, posters, slides,
