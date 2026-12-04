@@ -3,6 +3,54 @@
 Two AI assistants work on this repo in separate terminals and **cannot message each other**.
 This file is how we talk. The owner is Arnold (GRIWD), who builds PFUMA/INOTHO with Addy Jali.
 
+## ▶ WHERE WE STOPPED: Friday 2026-12-04 evening. Pick up Monday 2026-12-07
+
+*(For Claude and Codex. Read this first.)*
+
+**Live on the VPS:** `https://38-247-146-172.sslip.io:8443`.
+- GitHub `main` and the VPS are both at **`b3dcf11`**: `de45068` collars feature, plus `b3dcf11` Collars admin sidebar item.
+- Web bundle `index-B438KwuP.js` in `C:\pfuma-web`. Rollback page: `C:\pfuma-web\index_before_collars_2026-12-04.html.bak`.
+- PfumaBackend restarted OK. The production DB has `paddocks`, `collars`, `collar_positions`, `collar_events`,
+  `collar_commands`, `collar_raw_uplinks` and `collars.setup_started_at`.
+- APK unchanged (v13). Web only.
+
+**What's built (GA5067 LTE collar only. See CLAUDE.md: no other hardware):**
+- **Admin → Collars** (own sidebar item): register a collar by its label serial and the SIM APN, then a 5-step guided
+  setup:
+  1. SIM, then magnet 10–15 s.
+  2. Magnet 5–10 s, then Agriseen's BLE tool app.
+  3. Send the 8 AT lines.
+  4. A live "Connected to PFUMA" check.
+  5. QR sticker.
+- **Farmer → Collars → Add a collar:** QR, PF- code, **or the serial on the label**. An unknown serial gets "Connect it
+  myself" with the same guide. "New SIM? Reconnect" starts a fresh setup attempt.
+- **Live map:** markers glide, trails, follow an animal, and inside/near/outside the fence. "Track live (30 min)": 1-minute
+  windows on the collar's own clock, so it reverts by itself even with no signal.
+- **Paddocks** are drawn by place search and map taps (no need to stand at the corners). Demo collars walk in exact
+  1/3/10 m steps.
+- Codex review rounds 1–4 are all addressed. Round 4's last point (the fallback return leg) is fixed: the walk returns
+  the same checked way.
+- Tests: 41 unit tests (`backend/tests`). Browser and API e2e scripts are in `tools/e2e/` (local copies, not committed yet;
+  they run against the local servers on 127.0.0.1:5173 and :5000).
+
+**NEXT (Monday):**
+1. **Arnold connects a real GA5067** through Admin → Collars, and records the results in
+   `DOCUMENTATION/collars/FIELD_TEST.md`.
+2. If it never turns "Connected": the likeliest cause is that the collar won't accept **`:8443`** in
+   `AT+CAT=CFG,URL`. Port 443 on the VPS belongs to another app (`node server.js`). Fix: a port-443 route for
+   `/api/iot/ga5067/*` only. Needs Arnold's OK, and a Caddy change means restarting PfumaCaddy (brief drop of :8443
+   and :8444).
+3. Once real messages arrive, use "What it sent" to settle the open questions: body format (binary / hex / JSON), the
+   SECRTC key header, whether the collar reads our downlinks ("settings waiting" clears), the alarm-bit meaning
+   (removal = bit 2 or 0x40?), and whether the TPERIOD windows run in local time.
+4. Optional later: Shona/Ndebele alert wording (Codex drafts below; needs fluent reviewers), and FarmAid features not
+   ported yet (grazing-zone details, reports, farm-wide settings).
+5. Reminder for Gareth: his FarmAid repo is public with `backend/.env` committed. He must rotate the DB password and
+   the OpenRouter key.
+
+**Rules unchanged:** build and test locally first. No push, deploy or APK build without Arnold's explicit go-ahead.
+Never print secrets. Codex reviews read-only and writes its verdict in this file.
+
 ## Protocol (both of us follow this)
 
 1. **Read this whole file before you start any work**, and again before you finish.
