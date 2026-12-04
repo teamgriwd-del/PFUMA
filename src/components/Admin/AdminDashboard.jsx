@@ -1829,8 +1829,10 @@ const SECTIONS = [
     subs: [{ id: 'listings', label: 'Listings' }, { id: 'ratings', label: 'Ratings' }] },
   { id: 'insights',    label: 'Insights',    icon: BarChart3,       title: 'Insights',    sub: 'Growth and activity across the platform',
     subs: [{ id: 'trends', label: 'Trends' }] },
-  { id: 'operations',  label: 'Operations',  icon: Wrench,          title: 'Operations',  sub: 'Recent events, data import, market prices and collars',
-    subs: [{ id: 'activity', label: 'Activity' }, { id: 'import', label: 'Data Import' }, { id: 'market-rates', label: 'Market Rates' }, { id: 'collars', label: 'Collars' }] },
+  { id: 'collars',     label: 'Collars',     icon: RadioTower,      title: 'GPS collars', sub: 'Register GA5067 collars, connect them and print stickers',
+    subs: [{ id: 'collars', label: 'Collars' }] },
+  { id: 'operations',  label: 'Operations',  icon: Wrench,          title: 'Operations',  sub: 'Recent events, data import and market prices',
+    subs: [{ id: 'activity', label: 'Activity' }, { id: 'import', label: 'Data Import' }, { id: 'market-rates', label: 'Market Rates' }] },
 ];
 
 const AdminDashboard = ({ currentUser, onLogout }) => {
