@@ -49,6 +49,11 @@ a BLE password. If Connect says "service PFUMA doesn't know", read it in nRF Con
 **DEPLOYED 2026-12-06 11:24:** GitHub `main` + VPS = `fbc7eec` (Bluetooth setup). Live bundle `index-Cyyrqb-3.js`.
 Rollback page: `C:\pfuma-web\index_before_ble_2026-12-06.html.bak`. Web only; backend not restarted.
 
+**DEPLOYED 2026-12-06 night: "not moving" smart alert, TRIAL, off by default.** `1f27c11`, bundle
+`index-CFj04178.js`, rollback `C:\pfuma-web\index_before_still_2026-12-06.html.bak`. PfumaBackend restarted. Live DB
+checked: `collar_activity`, `collar_alert_settings`, `collars.hb_steps_seen/still_since/still_alerted_at` present;
+0 farms have the trial on. Next: FIELD_TEST.md §8 with the new battery (2026-12-07) before enabling it for any farm.
+
 **DEPLOYED 2026-12-06 evening: collar Remove / Take off farmer / Delete.** `d20ded6`, bundle `index-B5ZUBHhw.js`,
 rollback `C:\pfuma-web\index_before_remove_2026-12-06.html.bak`. PfumaBackend restarted; new routes answer 401 without login.
 
