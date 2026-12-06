@@ -49,6 +49,11 @@ a BLE password. If Connect says "service PFUMA doesn't know", read it in nRF Con
 **DEPLOYED 2026-12-06 11:24:** GitHub `main` + VPS = `fbc7eec` (Bluetooth setup). Live bundle `index-Cyyrqb-3.js`.
 Rollback page: `C:\pfuma-web\index_before_ble_2026-12-06.html.bak`. Web only; backend not restarted.
 
+**DEPLOYED 2026-12-06 evening: battery + Pause/Resume + Restart.** GitHub `main` + VPS = `58467c0`, bundle
+`index-B1qyKcVS.js`, rollback page `C:\pfuma-web\index_before_power_2026-12-06.html.bak`. PfumaBackend restarted
+(:5000 listening). Live DB checked: `collars.resume_preset` present (ensure_schema added it). New routes answer 401
+without login. Real collar: battery measured 2.98 V (dead); Arnold fits a new cell on 2026-12-07, then retests.
+
 **NEXT (continuing now, 2026-12-06; "Monday" was only an estimate):**
 0. ~~Codex review + deploy of the Bluetooth setup~~ done (fbc7eec). Now: Arnold configures the real collar with it.
 1. **Arnold connects a real GA5067** through Admin → Collars, and records the results in
@@ -566,6 +571,17 @@ For all three tables, use labels with status colors (never color alone), consist
 ---
 
 ## Change log (newest first)
+
+### 2026-12-06 (evening), Claude: remove / take off / delete collars (uncommitted)
+- **Why:** Arnold couldn't find how to remove a collar. The farmer's remove sat at the bottom of Settings; admin had none.
+- **Farmer:** a **Remove** button on each collar card (same `POST /collars/<id>/unlink`; the confirm names the collar and
+  says the sticker code adds it back). The Settings link stays.
+- **Admin:** **Take off farmer** (`POST /admin/collars/<id>/release`) on claimed collars: back in stock, the sticker
+  works again, history kept. **Delete** (`DELETE /admin/collars/<id>`) only on unclaimed collars (409 otherwise);
+  positions, commands and events cascade, and the token stops working. Shared `release_collar()` in collars.py (also
+  clears `live_until`). The small battery gauge no longer wraps.
+- **Tests:** new `tools/e2e/e2e_remove.py` 12/12 (farmer Remove, re-claim with the same code, admin Take off, delete
+  refused while claimed, Delete + cascade, farmer can't call admin delete). Unit 46. Build OK.
 
 ### 2026-12-06, Codex: rechecked battery and pause fixes
 - **File:** `HANDOFF.md` only. Confirmed the four review findings are fixed in the current diff; no remaining code blocker found. No application code changed.

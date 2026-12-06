@@ -112,8 +112,22 @@ export default function CollarsAdminTab({ currentUser }) {
 It restarts the next time it checks in, then carries on with its settings. Use this if it seems stuck.`)) return;
     post(`/admin/collars/${c.id}/restart`, {}, `${c.serial} will restart when it next checks in.`);
   };
-  const post = async (path, body, ok) => {
-    const r = await fetch(`${API}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const release = (c) => {
+    if (!window.confirm(`Take ${c.serial} off ${c.owner_name}?
+
+It disappears from their farm and goes back in stock. `
+      + 'Its sticker code works again, so it can be given to another farmer. Its history is kept.')) return;
+    post(`/admin/collars/${c.id}/release`, {}, `${c.serial} is back in stock.`);
+  };
+  const remove = (c) => {
+    if (!window.confirm(`Delete collar ${c.serial} from PFUMA?
+
+Its positions, messages and settings are deleted too, `
+      + 'and it can no longer send to PFUMA. This cannot be undone. Use it for a collar registered by mistake or retired.')) return;
+    post(`/admin/collars/${c.id}`, null, `${c.serial} deleted.`, 'DELETE');
+  };
+  const post = async (path, body, ok, method = 'POST') => {
+    const r = await fetch(`${API}${path}`, { method, headers, body: body == null ? undefined : JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
     setMsg(r.ok ? ok : (d.error || 'Could not send that to the collar'));
     load();
@@ -128,6 +142,9 @@ It restarts the next time it checks in, then carries on with its settings. Use t
         ? <ActionButton onClick={() => power(c, false)}>Resume</ActionButton>
         : <ActionButton onClick={() => { if (window.confirm(PAUSE_CONFIRM)) power(c, true); }}>Pause</ActionButton>)}
       {c.last_seen_at && !c.is_demo && <ActionButton onClick={() => restart(c)}>Restart</ActionButton>}
+      {c.owner_id
+        ? <ActionButton onClick={() => release(c)}>Take off farmer</ActionButton>
+        : <ActionButton onClick={() => remove(c)}>Delete</ActionButton>}
     </div>
   );
 

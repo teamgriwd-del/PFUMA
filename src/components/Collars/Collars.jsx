@@ -286,6 +286,15 @@ export default function Collars({ currentUser, animals = [] }) {
 
   const ack = (ids) => run(() => api('POST', '/collar-events/ack', ids ? { ids } : {}));
 
+  const removeCollar = (c) => {
+    const who = c.animal_name ? ` (on ${c.animal_name})` : '';
+    if (!window.confirm(c.is_demo ? 'Remove this demo collar?'
+      : `Remove collar ${c.serial}${who} from your farm?
+
+It stops showing on your map and you won't get its warnings. `
+        + 'You can add it back any time with the code on its sticker.')) return;
+    run(async () => { await api('POST', `/collars/${c.id}/unlink`); setSettings(null); setSelectedId(null); }, 'Collar removed');
+  };
   const pauseCollar = (c, pause) => run(() => api('POST', `/collars/${c.id}/pause`, { pause }),
     pause ? 'Pause sent. It pauses when the collar next checks in.' : 'Resume sent. It resumes when the collar next checks in.');
 
@@ -386,6 +395,7 @@ export default function Collars({ currentUser, animals = [] }) {
               onLocate={() => run(() => api('POST', `/collars/${c.id}/locate`), 'Asked the collar where it is. You\'ll see it when it next checks in.')}
               onConnect={() => openGuide(c)}
               onSettings={() => setSettings({ ...c })}
+              onRemove={() => removeCollar(c)}
               onStep={() => run(() => api('POST', `/collars/${c.id}/demo-step`, { pace_m: walking.pace }))}
               onWalk={() => setWalking(w => ({ ...w, id: w.id === c.id ? null : c.id }))}
               onPause={(pause) => pauseCollar(c, pause)}
@@ -558,10 +568,7 @@ export default function Collars({ currentUser, animals = [] }) {
             ['animal_id', 'paddock_id', 'preset'].forEach(k => { if (settings[k] !== original[k]) patch[k] = settings[k]; });
             if (await run(() => api('PATCH', `/collars/${settings.id}`, patch), 'Saved')) setSettings(null);
           }}>Save</Button>
-          <button className="w-full mt-4 text-sm font-semibold text-red-700 py-2" onClick={() => {
-            if (!window.confirm(settings.is_demo ? 'Remove this demo collar?' : `Remove this collar from your farm? You can add it back with its sticker code.`)) return;
-            run(async () => { await api('POST', `/collars/${settings.id}/unlink`); setSettings(null); setSelectedId(null); }, 'Collar removed');
-          }}>{settings.is_demo ? 'Remove demo collar' : 'Remove collar from my farm'}</button>
+          <button className="w-full mt-4 text-sm font-semibold text-red-700 py-2" onClick={() => removeCollar(settings)}>{settings.is_demo ? 'Remove demo collar' : 'Remove collar from my farm'}</button>
         </Modal>
       )}
 
@@ -605,7 +612,7 @@ function Legend() {
   );
 }
 
-function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings, onStep, onWalk, onConnect, onPause }) {
+function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings, onStep, onWalk, onConnect, onPause, onRemove }) {
   const text = (STATUS_TEXT[c.status] || (() => c.status))(c);
   const help = STATUS_HELP[c.status];
   const alarms = (c.alarms || []).filter(a => ALARM_TEXT[a]);
@@ -651,6 +658,7 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
           </>
         )}
         <Button size="sm" variant="ghost" icon={Settings2} onClick={onSettings}>Settings</Button>
+        {onRemove && <Button size="sm" variant="ghost" icon={Trash2} onClick={onRemove} disabled={busy}>Remove</Button>}
       </div>
     </div>
   );

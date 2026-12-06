@@ -43,7 +43,7 @@ export function BatteryGauge({ pct, volts, level, seenAgo, size = 'sm', who = 'f
   const label = `${pct != null ? `${pct}%` : ''}${pct != null && volts != null ? ' · ' : ''}${fmtV(volts) || ''}`;
   if (size === 'sm') {
     return (
-      <span className={`inline-flex items-center gap-1.5 text-xs tabular-nums ${level !== 'good' ? `${l.text} font-semibold` : 'text-gray-700'}`}
+      <span className={`inline-flex items-center gap-1.5 text-xs tabular-nums whitespace-nowrap ${level !== 'good' ? `${l.text} font-semibold` : 'text-gray-700'}`}
         data-testid="battery" title={`Battery ${label}${seenAgo ? `, reported ${seenAgo}` : ''}`}>
         <BatteryIcon pct={pct} level={level} />{label}
       </span>

@@ -385,6 +385,14 @@ def set_paused(c, collar, pause):
     return new
 
 
+def release_collar(c, collar_id):
+    """Unlink a collar from its farmer. The sticker keeps working, so it can be linked again
+    (e.g. sold with the animal). Its history stays, no longer shown to the old farmer."""
+    c.execute("""UPDATE collars SET owner_id=NULL, animal_id=NULL, paddock_id=NULL, claimed_at=NULL,
+                   zone_state=NULL, out_streak=0, live_until=NULL WHERE id=%s""", (collar_id,))
+    c.execute("UPDATE collar_events SET owner_id=NULL WHERE collar_id=%s", (collar_id,))
+
+
 def queue_restart(c, collar_id):
     rid = _next_request_id(c, collar_id)
     _queue(c, collar_id, ga5067.restart(rid), 'Restart the collar', rid)
@@ -1060,10 +1068,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         if col['is_demo']:
             c.execute("DELETE FROM collars WHERE id=%s", (collar_id,))
         else:
-            # The sticker keeps working, so the collar can be linked again (e.g. sold with the animal).
-            c.execute("""UPDATE collars SET owner_id=NULL, animal_id=NULL, paddock_id=NULL, claimed_at=NULL,
-                           zone_state=NULL, out_streak=0 WHERE id=%s""", (collar_id,))
-            c.execute("UPDATE collar_events SET owner_id=NULL WHERE collar_id=%s", (collar_id,))
+            release_collar(c, collar_id)
         db.commit(); db.close()
         return jsonify({"message": "Collar removed from your farm"})
 
@@ -1457,6 +1462,37 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         new = set_paused(c, col, pause)
         db.commit(); db.close()
         return jsonify({"preset": new, "paused": new == PAUSED})
+
+    @app.route('/admin/collars/<int:collar_id>/release', methods=['POST'])
+    @require_auth
+    @require_admin
+    def admin_release_collar(collar_id):
+        """Take a collar off its farmer (wrong farmer, returned, swapped). Its sticker works again."""
+        db = get_db(); c = db.cursor()
+        c.execute("SELECT id, serial, owner_id FROM collars WHERE id=%s AND NOT is_demo", (collar_id,))
+        col = c.fetchone()
+        if not col:
+            db.close(); return jsonify({"error": "Collar not found"}), 404
+        release_collar(c, collar_id)
+        db.commit(); db.close()
+        return jsonify({"message": f"{col['serial']} is back in stock. Its sticker code works again."})
+
+    @app.route('/admin/collars/<int:collar_id>', methods=['DELETE'])
+    @require_auth
+    @require_admin
+    def admin_delete_collar(collar_id):
+        """Delete a collar registered by mistake (or retired). Only while no farmer has it."""
+        db = get_db(); c = db.cursor()
+        c.execute("SELECT id, serial, owner_id FROM collars WHERE id=%s AND NOT is_demo", (collar_id,))
+        col = c.fetchone()
+        if not col:
+            db.close(); return jsonify({"error": "Collar not found"}), 404
+        if col['owner_id']:
+            db.close(); return jsonify({"error": "A farmer has this collar. Take it off the farmer first."}), 409
+        # Its commands, positions and events go with it (ON DELETE CASCADE); its token stops working.
+        c.execute("DELETE FROM collars WHERE id=%s", (collar_id,))
+        db.commit(); db.close()
+        return jsonify({"message": f"{col['serial']} deleted."})
 
     @app.route('/admin/collars/<int:collar_id>/restart', methods=['POST'])
     @require_auth
