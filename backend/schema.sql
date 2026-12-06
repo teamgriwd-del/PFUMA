@@ -166,6 +166,8 @@ CREATE TABLE IF NOT EXISTS marketplace_listings (
   status       ENUM('pending_clearance','available','sold','withdrawn') DEFAULT 'available',
   created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   sold_at      TIMESTAMP NULL,        -- set when a bid is accepted; feeds the real price-trend chart
+  photos_updated_at DATETIME NULL,    -- last fresh photo (listing_photos.py: warn at 30 days, hide at 45)
+  photo_reminded_at DATETIME NULL,
   FOREIGN KEY (user_id)   REFERENCES users(id)   ON DELETE CASCADE,
   FOREIGN KEY (animal_id) REFERENCES animals(id) ON DELETE SET NULL
 );

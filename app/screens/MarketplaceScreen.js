@@ -12,6 +12,7 @@ import { API, COLORS, FONTS } from '../config';
 import { authFetch, authJson, assetToFormFile } from '../api';
 import PhotoLightbox from '../components/PhotoLightbox';
 import { RatingBadge, TrustProfileModal } from '../components/Ratings';
+import { PhotoAge, StalePhotosPanel } from '../components/PhotoFreshness';
 
 const CATEGORIES = [
   { id: 'all',       label: 'All',       icon: LayoutGrid },
@@ -354,12 +355,16 @@ export default function MarketplaceScreen({ currentUser }) {
     })();
   }, [currentUser?.token]);
 
+  const [mine, setMine] = useState([]);
   const load = useCallback(async (refresh = false) => {
     if (refresh) setRefreshing(true); else setLoading(true);
     try {
       const url = category === 'all' ? '/listings' : `/listings?category=${category}`;
       const res = await authFetch(currentUser, url);
       if (res.ok) setListings(await res.json());
+      // The seller's own listings, so ones hidden for old photos can still be fixed here.
+      const mineRes = await authFetch(currentUser, '/listings/mine').catch(() => null);
+      if (mineRes && mineRes.ok) setMine(await mineRes.json());
     } catch { /* offline — leave whatever was last loaded, no fake fallback */ }
     finally { setLoading(false); setRefreshing(false); }
   }, [category, currentUser?.token]);
@@ -446,6 +451,7 @@ export default function MarketplaceScreen({ currentUser }) {
         </View>
       </View>
       {item.description ? <Text style={styles.cardDesc} numberOfLines={2}>{item.description}</Text> : null}
+      <PhotoAge item={item} />
       <View style={styles.cardMeta}>
         <View style={styles.metaRow}><Package size={12} color={COLORS.muted} /><Text style={styles.metaText}>{item.quantity} {item.unit}</Text></View>
         <View style={styles.metaRow}><MapPin size={12} color={COLORS.muted} /><Text style={styles.metaText}>{item.location}</Text></View>
@@ -515,6 +521,7 @@ export default function MarketplaceScreen({ currentUser }) {
         data={filtered}
         keyExtractor={i => String(i.id)}
         renderItem={renderItem}
+        ListHeaderComponent={<StalePhotosPanel currentUser={currentUser} mine={mine} onUpdated={() => load(true)} />}
         contentContainerStyle={{ padding: 16, paddingBottom: 110 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={COLORS.primary} />}
         ListEmptyComponent={

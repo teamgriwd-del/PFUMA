@@ -510,6 +510,8 @@ def ensure_schema():
     # Stock-theft reports: the police's only window onto collar locations (backend/theft.py).
     import theft as _theft
     _theft.ensure_schema(c)
+    import listing_photos as _lp
+    _lp.ensure_schema(c)
 
     db.commit()
     db.close()
@@ -1876,6 +1878,9 @@ def add_animal_photos_route(animal_id):
         if not animal['image_url']:
             c.execute("UPDATE animals SET image_url=%s WHERE id=%s", (url, animal_id))
             animal['image_url'] = url
+    # New photos of the animal keep its marketplace listing fresh (listing_photos.py).
+    import listing_photos as _lp
+    _lp.touch_animal(c, animal_id, saved[0]['image_url'] if saved else None)
     db.commit()
     db.close()
     return jsonify({"photos": saved, "message": f"{len(saved)} photo(s) added ✅"})
@@ -3024,6 +3029,16 @@ def administer_medication_recommendation(rec_id):
 
 
 # ── MARKETPLACE ───────────────────────────────────────────────
+def _lp_visible():
+    import listing_photos as _lp
+    return _lp.VISIBLE_SQL
+
+
+def _lp_annotate(c, listings):
+    import listing_photos as _lp
+    _lp.annotate(c, listings)
+
+
 def _attach_listing_photos(c, listings):
     """Fills in `photo_url` (single, for old clients) and `photos` (the
     full gallery, for new ones) on each listing in place.
@@ -3043,8 +3058,9 @@ def _attach_listing_photos(c, listings):
             c.execute("SELECT image_url FROM animals WHERE id=%s", (l['animal_id'],))
             animal = c.fetchone() or {}
             gallery = animal_photo_urls(c, animal, animal_id=l['animal_id'])
-            if l.get('photo_url') and l['photo_url'] not in gallery:
-                gallery = [l['photo_url']] + gallery
+            if l.get('photo_url'):
+                # The listing's cover leads (for a refreshed listing it's the newest photo).
+                gallery = [l['photo_url']] + [u for u in gallery if u != l['photo_url']]
             l['photos'] = gallery
             if not l.get('photo_url') and gallery:
                 l['photo_url'] = gallery[0]
@@ -3068,7 +3084,7 @@ def get_listings():
     sql = """
         SELECT ml.*, u.full_name as seller_name, u.province as seller_province
         FROM marketplace_listings ml JOIN users u ON ml.user_id = u.id
-        WHERE ml.status = 'available'
+        WHERE ml.status = 'available' AND """ + _lp_visible() + """
     """
     params = []
     if category:
@@ -3079,6 +3095,7 @@ def get_listings():
     c.execute(sql, params)
     listings = c.fetchall()
     _attach_listing_photos(c, listings)
+    _lp_annotate(c, listings)
     ratings = rating_summaries(c, [l['user_id'] for l in listings])
     for l in listings:
         l['seller_rating'] = ratings.get(l['user_id'])
@@ -3103,6 +3120,7 @@ def get_my_listings():
     """, (g.current_user['id'],))
     listings = c.fetchall()
     _attach_listing_photos(c, listings)
+    _lp_annotate(c, listings)
     db.close()
     return jsonify(listings)
 
@@ -3931,6 +3949,9 @@ def place_bid(listing_id):
     listing = c.fetchone()
     if not listing:
         db.close(); return jsonify({"error": "Listing not found"}), 404
+    import listing_photos as _lp
+    if _lp.is_hidden(c, listing_id):
+        db.close(); return jsonify({"error": _lp.HIDDEN_MSG}), 409
     if listing['user_id'] == g.current_user['id']:
         db.close()
         return jsonify({"error": "You can't bid on your own listing"}), 403
@@ -4924,6 +4945,9 @@ def place_order():
         db.close(); return jsonify({"error": "Orders are only for medicine/equipment listings — use a bid for livestock or feed"}), 400
     if listing['status'] != 'available':
         db.close(); return jsonify({"error": "This listing is no longer available"}), 409
+    import listing_photos as _lp
+    if _lp.is_hidden(c, listing_id):
+        db.close(); return jsonify({"error": _lp.HIDDEN_MSG}), 409
     if quantity > float(listing['quantity']):
         db.close(); return jsonify({"error": f"Only {listing['quantity']} {listing['unit']} left in stock"}), 400
 
@@ -5194,6 +5218,7 @@ def _best_market_price(db_cursor, feed_name):
         FROM marketplace_listings ml
         JOIN users u ON u.id = ml.user_id
         WHERE ml.category = 'feed' AND ml.status = 'available' AND ml.product_name LIKE %s
+          AND COALESCE(ml.photos_updated_at, ml.created_at) >= NOW() - INTERVAL 45 DAY  -- not hidden for old photos (listing_photos.py)
         ORDER BY ml.price ASC LIMIT 1
     """, (f'%{feed_name}%',))
     return db_cursor.fetchone()
@@ -5558,6 +5583,7 @@ def dry_season_budget():
             SELECT ft.name, ml.price, u.full_name AS supplier_name
             FROM feed_types ft
             JOIN marketplace_listings ml ON ml.category = 'feed' AND ml.status = 'available'
+               AND COALESCE(ml.photos_updated_at, ml.created_at) >= NOW() - INTERVAL 45 DAY
                AND ml.product_name LIKE CONCAT('%%', ft.name, '%%')
             JOIN users u ON u.id = ml.user_id
             WHERE ft.category IN ('roughage','energy') AND ft.suitable_for LIKE %s
@@ -6789,6 +6815,9 @@ import collars as _collars_routes
 _collars_routes.register(app, get_db, require_auth, require_role, require_admin, limiter, create_notification)
 import theft as _theft_routes
 _theft_routes.register(app, get_db, require_auth, require_role, create_notification)
+import listing_photos as _listing_photos
+_listing_photos.register(app, get_db, require_auth, save_photo, create_notification, jsonify, request, g)
+_listing_photos.start_scheduler(get_db, create_notification)
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@ import {
 import { API } from '../../config';
 import { RatingBadge, TrustProfileModal } from '../Ratings/Ratings';
 import Lightbox from '../Lightbox';
+import PhotoFreshness from './PhotoFreshness';
 import SignaturePad from '../SignaturePad';
 import { Hero, Button } from '../ui';
 import { photo } from '../../theme/imagery';
@@ -704,6 +705,7 @@ const Marketplace = ({ currentUser, animals = [], onListAnimal, presetAnimalId, 
                     </div>
                   )}
                 </div>
+                <PhotoFreshness listing={listing} currentUser={currentUser} onUpdated={fetchListings} />
               </div>
 
               {/* Price + actions */}

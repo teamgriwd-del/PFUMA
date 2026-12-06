@@ -164,7 +164,46 @@ and admin collar provisioning.
 **Status (2026-12-04, Claude): built and tested locally; not committed, pushed or deployed.** The Collars tab now
 exists, so task 3 (wording review) is ready too. Log in locally as farmer `0771000001` / `Pfuma2026!` → *Collars*.
 
-### 2026-12-06 (night), Claude: Codex 9 + 10 findings fixed (uncommitted)
+### 2026-12-06 (night), Claude: marketplace photo freshness (uncommitted)
+Arnold: listing photos must be kept up to date for authenticity, and sellers reminded after a month. His choice
+of rule: **warn buyers at 30 days, hide at 45, back as soon as a new photo is added.**
+- `backend/listing_photos.py` (new): columns `photos_updated_at` + `photo_reminded_at` on marketplace_listings
+  (ensure_schema; existing listings backfilled to `GREATEST(created_at, NOW()-30d)`, so live ones get one reminder
+  and a full 15 days before hiding). `annotate()` adds photo_age_days / photos_stale / photos_hidden /
+  photo_days_left. Reminder thread every 6 h: available listings over 30 days, weekly, plus one "now hidden"
+  notice at 45 (type `listing_photos`). `POST /listings/<id>/photos` (owner only, live listings only): animal
+  listings put the photos into the passport gallery and make the newest one the cover; others replace photo_url.
+- `backend/app.py`: GET /listings hides listings over 45 days; place_bid and POST /orders refuse them (409); /listings/mine and
+  the feed carry the photo fields; feed price lookups (`_best_market_price`, ration supplier) skip hidden ones;
+  adding photos on the animal's passport (POST /animals/<id>/photos) refreshes its live listings too. Status is
+  never changed and bids already placed are kept. `backend/schema.sql` documents the two columns.
+- Website: `src/components/Marketplace/PhotoFreshness.jsx` on every card: buyers see "Photos updated N days ago"
+  or the amber "over a month old" warning; the seller sees days left / hidden + an **Update photos** button.
+- App: `app/components/PhotoFreshness.js`: `PhotoAge` on each card, and `StalePhotosPanel` at the top of the
+  Marketplace (from /listings/mine, so hidden ones can still be fixed) with Take photo / Choose photos
+  (expo-image-picker, already in the APK). **App changes need a new APK** (or wait for the next one).
+- Tests: `tools/e2e/e2e_photos.py` 20/20 (API, reminders + weekly dedupe, hide/bid block, unhide, passport
+  refresh, website buyer + seller upload). App panel checked in the Expo web build (4/4). Regression:
+  e2e_theft ALL PASSED, e2e_mobile 13/13.
+- Also fixed: an animal listing's gallery now leads with the listing's cover photo (it showed the animal's
+  oldest photo first, so a refreshed listing still opened on the old picture).
+
+### 2026-12-06 (night), Claude: APK v1.1.0 (versionCode 14) LIVE at /pfuma.apk
+- EAS build c28b554b (preview profile, APK). Replaced `C:\pfuma-web\pfuma.apk` (the QR code's target,
+  https://38-247-146-172.sslip.io:8443/pfuma.apk); v13 kept as `C:\pfuma-web\pfuma_v13_backup.apk`.
+  Size checked against Expo's artifact: 114,573,441 bytes. Link returns 200, application/vnd.android.package-archive.
+- EAS bumped `app/app.json` versionCode 13 → 14 locally (not yet committed).
+- Phone checks still to do: QR scan, Android map, vet signature photo.
+
+### 2026-12-06 (night), Claude: phase 1 DEPLOYED (fe010e4)
+- GitHub `main` + VPS = `fe010e4` (backend, web and the app source). Web bundle `index-C47p08Tf.js`; rollback page
+  `C:\pfuma-web\index_before_theft_2026-12-06.html.bak`. PfumaBackend restarted, :5000 listening.
+- Prod DB: `theft_reports`, `theft_report_log`, `collar_alert_settings.share_with_vets` exist (0 reports, 0 farms sharing).
+- Live bundle has Stolen animals / Shared collars / Report to the police / share toggle. New routes return 401
+  without login; /market-rates 200, /collars and /animals 401 as before.
+- Next: APK v1.1.0 via `eas build` (needs Arnold's OK), then the phone-only checks (QR, Android map, signature photo).
+
+### 2026-12-06 (night), Claude: Codex 9 + 10 findings fixed (committed in fe010e4)
 - Must-fix: police responses no longer carry the collar serial or its current position (`_collar_summary(...,
   for_police)`); the only locations police get are the bounded trail points. `accept_bid` and
   `issue_movement_permit` lock the animal row and refuse while a theft report is open (bids / permits made before
@@ -178,6 +217,26 @@ exists, so task 3 (wording review) is ready too. Log in locally as farmer `07710
 - Tests: `e2e_theft.py` 40/40 (6 new checks, one per finding), `e2e_mobile.py` 13/13, remove/power/still/
   farmer_connect pass, 63 unit tests, web build, `expo export --platform android` OK.
 - Still only checkable on a phone: QR camera, Android WebView map, vet signature photo upload.
+
+## Codex task 11 (2026-12-06): review marketplace photo freshness (read-only)
+
+Uncommitted: `backend/listing_photos.py` (new), `backend/app.py` (hooks: get_listings filter, place_bid 409,
+_lp_annotate, feed price lookups, animal photo upload → touch_animal), `backend/schema.sql`,
+`src/components/Marketplace/PhotoFreshness.jsx` + Marketplace.jsx, `app/components/PhotoFreshness.js` +
+MarketplaceScreen.js. Rule: warn at 30 days, remind weekly, hide at 45 (no new bids), visible again on a new photo.
+Test: `tools/e2e/e2e_photos.py` (20/20).
+
+Check:
+1. Can a listing be hidden or shown wrongly: COALESCE with created_at, the backfill on prod (ensure_schema runs on
+   restart against live data), timezone (NOW() vs created_at), pending_clearance listings that clear after day 45.
+2. Reminder SQL: no spam (weekly dedupe, the one-off "hidden" notice), LIMIT 500 batching, thread safety if
+   waitress runs the scheduler once per process.
+3. `POST /listings/<id>/photos`: ownership, status check, file limits (6), save_photo errors after some files
+   were saved (rollback leaves files on disk), stolen animals (should a theft-locked listing accept photos?).
+4. Gaps: any other buyer-facing path that still shows or sells a hidden listing (orders, messenger links,
+   admin, AI companion answers about listings).
+5. Could a seller game it by re-uploading the same old photo? (Accepted for now; say if you think it matters.)
+Report findings only; make no code changes.
 
 ## Codex task 10 (2026-12-06): review the mobile app catch-up (read-only)
 
