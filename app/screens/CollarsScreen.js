@@ -1,8 +1,8 @@
 // Farmer → Collars on the phone: the GA5067 GPS collars on their farm, same
 // API as the website (backend/collars.py). Map, warnings, battery, find / track
 // live, pause, report speed, remove, add by sticker code or QR, and the smart
-// alert + "share with vets" settings. Drawing paddocks and the Bluetooth setup
-// stay on the website (they need a big screen / Chrome's Bluetooth).
+// alert + "share with vets" settings, drawing paddocks (PaddockEditor) and the
+// live map (LiveMap). Only the Bluetooth setup stays on the website (Chrome).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator,
@@ -11,12 +11,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
-  Radio, Battery, BatteryLow, Pause, Play, Search, Trash2, Plus, QrCode, X, AlertTriangle, ShieldAlert, Activity, Settings2,
+  Radio, Battery, BatteryLow, Pause, Play, Search, Trash2, Plus, QrCode, X, AlertTriangle, ShieldAlert, Activity, Settings2, Pencil, Map as MapIcon,
 } from 'lucide-react-native';
 import { COLORS, FONTS } from '../config';
 import { authJson } from '../api';
 import CollarMap, { STATUS_COLOR } from '../components/CollarMap';
 import ask from '../components/ask';
+import PaddockEditor from '../components/PaddockEditor';
+import LiveMap from '../components/LiveMap';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 const STATUS = {
@@ -173,6 +175,8 @@ export default function CollarsScreen({ currentUser }) {
   const [claim, setClaim] = useState(null);
   const [scan, setScan] = useState(false);
   const [speedFor, setSpeedFor] = useState(null);
+  const [editor, setEditor] = useState(null);
+  const [liveOpen, setLiveOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -251,7 +255,30 @@ export default function CollarsScreen({ currentUser }) {
         )}
 
         <CollarMap paddocks={paddocks} collars={collars} track={track} fit={fit} height={300} onSelect={(id) => setSel(id)} />
-        {paddocks.length === 0 && <Text style={st.small}>Draw your paddocks on the PFUMA website (Collars → Paddocks) to get fence warnings.</Text>}
+        <View style={[st.row, { marginTop: 10 }]}>
+          <TouchableOpacity style={[st.btn, st.row, { flex: 1, justifyContent: 'center', backgroundColor: COLORS.text }]} onPress={() => setLiveOpen(true)} testID="open-live">
+            <Radio size={14} color="#fff" /><Text style={st.btnText}>Live map</Text></TouchableOpacity>
+          <TouchableOpacity style={[st.btn, st.row, { flex: 1, justifyContent: 'center' }]} testID="draw-paddock"
+            onPress={() => setEditor({ name: paddocks.length ? `Paddock ${paddocks.length + 1}` : 'Home paddock', points: [], buffer_m: 15 })}>
+            <Pencil size={14} color="#fff" /><Text style={st.btnText}>Draw a paddock</Text></TouchableOpacity>
+        </View>
+        {paddocks.length === 0 ? (
+          <Text style={st.small}>Draw your paddock to get a warning when an animal goes past the fence.</Text>
+        ) : (
+          <View style={st.card} testID="paddock-list">
+            <Text style={st.cardTitle}>Paddocks</Text>
+            {paddocks.map(p => (
+              <View key={p.id} style={[st.row, { justifyContent: 'space-between', marginTop: 8 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={st.bold}>{p.name}</Text>
+                  <Text style={[st.small, { marginTop: 0 }]}>{p.area_ha != null ? `${Number(p.area_ha).toFixed(1)} ha · ` : ''}{p.collar_count} collar{p.collar_count === 1 ? '' : 's'} · warns {p.buffer_m} m past the fence</Text>
+                </View>
+                <TouchableOpacity style={[st.btn, st.ghost, st.row]} onPress={() => setEditor({ id: p.id, name: p.name, points: p.polygon, buffer_m: p.buffer_m })}>
+                  <Pencil size={12} color={COLORS.primary} /><Text style={[st.btnText, { color: COLORS.primary }]}>Edit</Text></TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
 
         <View style={[st.row, { marginTop: 14 }]}>
           <TouchableOpacity style={[st.btn, st.row, { flex: 1, justifyContent: 'center' }]} onPress={() => setClaim({ code: '', animal_id: null })}>
@@ -289,9 +316,14 @@ export default function CollarsScreen({ currentUser }) {
         ))}
 
         <SmartAlerts api={api} />
-        <Text style={[st.small, { marginTop: 14, textAlign: 'center' }]}>Drawing paddocks and setting up a new collar over Bluetooth are on the PFUMA website.</Text>
+        <Text style={[st.small, { marginTop: 14, textAlign: 'center' }]}>Setting up a new collar over Bluetooth is on the PFUMA website.</Text>
       </ScrollView>
 
+      {editor && (
+        <PaddockEditor api={api} start={editor} collars={collars} others={paddocks.filter(p => p.id !== editor.id)}
+          onClose={() => setEditor(null)} onSaved={async (m) => { setEditor(null); setToast(m); await load(); setFit(Date.now()); }} />
+      )}
+      {liveOpen && <LiveMap api={api} paddocks={paddocks} onClose={() => { setLiveOpen(false); load(); }} />}
       {scan && <Scanner onClose={() => setScan(false)} onCode={(code) => { setScan(false); setClaim(c => ({ ...(c || {}), code })); }} />}
       {speedFor && (
         <Modal transparent animationType="fade" visible onRequestClose={() => setSpeedFor(null)}>

@@ -2,7 +2,7 @@
   "expo": {
     "name": "PFUMA/INOTHO",
     "slug": "pfuma",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -51,6 +51,14 @@
         {
           "cameraPermission": "PFUMA/INOTHO uses the camera to scan the QR sticker on a GPS collar.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "PFUMA/INOTHO uses your location only when you ask it to add a paddock corner where you are standing, or to show where you are on the map.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
         }
       ]
     ],

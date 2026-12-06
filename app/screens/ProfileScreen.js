@@ -9,6 +9,7 @@ import {
 import { COLORS, API, FONTS } from '../config';
 import { authFetch, assetToFormFile } from '../api';
 import pfumaMark from '../assets/pfuma-mark.png';
+import AppUpdate from '../components/AppUpdate';
 
 const MenuItem = ({ icon: Icon, label, desc, color, onPress }) => (
   <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.8}>
@@ -133,6 +134,12 @@ export default function ProfileScreen({ navigation, currentUser, onLogout, onUse
           <MenuItem icon={Pill}        label="Order Medicines" desc="AgroChem Zim · VetDirect"           color="#674A61"       onPress={() => Linking.openURL('tel:+263774000004')} />
           <MenuItem icon={AlertTriangle} label="DVS Emergency" desc="+263 242 706331 · Harare HQ"        color={COLORS.danger} onPress={() => Linking.openURL('tel:+263242706331')} />
         </View>
+      </View>
+
+      {/* App updates: same download as the QR code (components/AppUpdate.js) */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Settings</Text>
+        <AppUpdate />
       </View>
 
       {/* API status */}

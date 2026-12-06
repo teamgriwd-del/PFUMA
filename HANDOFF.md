@@ -164,7 +164,40 @@ and admin collar provisioning.
 **Status (2026-12-04, Claude): built and tested locally; not committed, pushed or deployed.** The Collars tab now
 exists, so task 3 (wording review) is ready too. Log in locally as farmer `0771000001` / `Pfuma2026!` → *Collars*.
 
-### 2026-12-06 (night), Claude: marketplace photo freshness (uncommitted)
+### 2026-12-06 (night), Claude: paddock drawing + live map in the APK (uncommitted)
+Arnold: farmers must be able to draw paddocks and see live maps on the APK.
+- `app/components/PaddockEditor.js` (new): full-screen editor like the website's. Place search (OpenStreetMap,
+  Zimbabwe; the app sends its own User-Agent), tap corners on the satellite map (refused below zoom 15 with
+  "zoom in closer"), drag a corner, Undo / Start again, **Corner where I stand** + Show where I am
+  (expo-location, foreground only, fresh fix each time, refuses a corner within 2 m of the last one), name,
+  warn-distance 10-100 m in 5 m steps, Save (POST/PATCH /paddocks), Delete. No backend change.
+- `app/components/LiveMap.js` (new): polls GET /collars/live every 3 s while open (stops on close); trails per
+  animal for 1 h / 6 h / 24 h, tap to centre, Follow, Show all; cards show status, fence distance, speed,
+  distance moved, battery, LIVE badge.
+- `app/components/CollarMap.js`: new props `trails`, `draw`, `me`, `goto`, scale bar. While drawing, collar
+  markers don't catch taps (a tap on an animal used to be lost instead of becoming a corner).
+- `app/screens/CollarsScreen.js`: Live map + Draw a paddock buttons, paddock list with Edit; Bluetooth setup is
+  the only thing left web-only.
+- **App updates** (Arnold: an update button in More): `app/components/AppUpdate.js` in More → Settings. Shows the
+  installed version (expo-constants), checks `<site>/pfuma-version.json` when More opens and on "Check for
+  updates"; if newer (numeric compare, 1.10.0 > 1.2.0) shows notes + "Download and install", which opens the QR
+  link (/pfuma.apk); Android downloads it and the user taps Install. **With every new APK, upload
+  `C:\pfuma-web\pfuma-version.json`** = `{"version":"x.y.z","url":".../pfuma.apk","notes":"..."}` (server only,
+  not in git, so robocopy /E keeps it). 1.1.0 phones don't have the button: they need the QR once more.
+  Test `tools/e2e/e2e_app_update.py` 8/8.
+- `app/package.json`: expo-location ~56.0.26, expo-constants ~56.0.27 (was only indirect); `app.json`: expo-location plugin (no background location),
+  **version 1.2.0** (new native module, so OTA can't reach 1.1.0 phones). Needs a new APK.
+- Tests: `tools/e2e/e2e_paddocks_app.py` 16/16 (Expo web, phone size, fake GPS): tap-draw, standing corners,
+  same-spot guard, undo, save, edit, delete, live card updating by itself, close. e2e_mobile 13/13.
+  `npx expo export --platform android` bundles. Not testable off-device: GPS accuracy outdoors, WebView drag
+  of corners on Android, OpenStreetMap search from the phone.
+
+### 2026-12-06 (night), Claude: photo freshness DEPLOYED (e52bd56)
+- Pulled, built, robocopied (/E), PfumaBackend restarted. Bundle index-Mei0cE2l.js; rollback page
+  C:\pfuma-web\index_before_photos_2026-12-06.html.bak. Prod: both columns present, 115 listings backfilled
+  (max age 30), 35 first reminders sent at start-up. POST /api/listings/1/photos → 401; /pfuma.apk 200.
+
+### 2026-12-06 (night), Claude: marketplace photo freshness (committed e52bd56)
 Arnold: listing photos must be kept up to date for authenticity, and sellers reminded after a month. His choice
 of rule: **warn buyers at 30 days, hide at 45, back as soon as a new photo is added.**
 - `backend/listing_photos.py` (new): columns `photos_updated_at` + `photo_reminded_at` on marketplace_listings
@@ -217,6 +250,23 @@ of rule: **warn buyers at 30 days, hide at 45, back as soon as a new photo is ad
 - Tests: `e2e_theft.py` 40/40 (6 new checks, one per finding), `e2e_mobile.py` 13/13, remove/power/still/
   farmer_connect pass, 63 unit tests, web build, `expo export --platform android` OK.
 - Still only checkable on a phone: QR camera, Android WebView map, vet signature photo upload.
+
+## Codex task 12 (2026-12-06): review paddock drawing + live map in the app (read-only)
+
+Uncommitted, app only: `app/components/PaddockEditor.js`, `app/components/LiveMap.js` (new),
+`app/components/CollarMap.js`, `app/screens/CollarsScreen.js`, `app/app.json`, `app/package.json`.
+Test: `tools/e2e/e2e_paddocks_app.py` (16/16).
+
+Check:
+1. CollarMap message bridge: draw taps/drags now go through an updater (`onChange(prev => ...)`) so quick taps
+   can't overwrite each other. Any other stale-state path in the bridge?
+2. Leaflet in the Android WebView: marker drag on touch, tap vs. pinch-zoom, redrawing every layer on each 3 s
+   poll (cost with ~100 collars and 24 h trails of up to 600 points each).
+3. expo-location: permission flow, `maximumAge: 0` (web only?), Accuracy.Highest timeouts with location off;
+   the plugin config adds no background permission.
+4. LiveMap: polling stops on close/unmount; Follow/goto keys; behaviour offline.
+5. Farmer wording on the editor and live map screens.
+Report findings only; make no code changes.
 
 ## Codex task 11 (2026-12-06): review marketplace photo freshness (read-only)
 
