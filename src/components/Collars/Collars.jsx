@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  MapPin, Plus, BatteryMedium, BatteryLow, Radio, Crosshair, Trash2, Pencil, X, Undo2,
+  MapPin, Plus, Radio, Crosshair, Trash2, Pencil, X, Undo2,
   LocateFixed, AlertTriangle, CheckCircle2, QrCode, Footprints, Play, Pause, Settings2, Bell, Search, Activity, ListChecks,
 } from 'lucide-react';
 import { API } from '../../config';
@@ -8,6 +8,7 @@ import { Button } from '../ui';
 import CollarMap, { STATUS_COLOR } from './CollarMap';
 import LiveBoard from './LiveBoard';
 import SetupGuide from './SetupGuide';
+import { BatteryGauge, PowerNote, PauseButton } from './Power';
 
 // ── words ──────────────────────────────────────────────────────────────
 
@@ -18,6 +19,7 @@ const STATUS_TEXT = {
   quiet: c => `No update since ${c.seen_ago}`,
   waiting: () => 'Waiting for the collar to send its first message',
   no_paddock: () => 'Not in a paddock yet',
+  paused: () => 'Tracking paused',
 };
 
 const STATUS_HELP = {
@@ -284,6 +286,9 @@ export default function Collars({ currentUser, animals = [] }) {
 
   const ack = (ids) => run(() => api('POST', '/collar-events/ack', ids ? { ids } : {}));
 
+  const pauseCollar = (c, pause) => run(() => api('POST', `/collars/${c.id}/pause`, { pause }),
+    pause ? 'Pause sent. It pauses when the collar next checks in.' : 'Resume sent. It resumes when the collar next checks in.');
+
   // ── render ──
   if (!loaded) return <div className="p-8 text-gray-500">Loading your collars…</div>;
 
@@ -338,7 +343,7 @@ export default function Collars({ currentUser, animals = [] }) {
 
       {view === 'live' && (
         <LiveBoard api={api} paddocks={paddocks} walking={walking} setWalking={setWalking} tick={tick}
-          onSettings={(c) => setSettings({ ...c })} onConnect={openGuide} run={run} busy={busy} />
+          onSettings={(c) => setSettings({ ...c })} onConnect={openGuide} run={run} busy={busy} onPause={pauseCollar} />
       )}
 
       {view === 'manage' && <>
@@ -383,6 +388,7 @@ export default function Collars({ currentUser, animals = [] }) {
               onSettings={() => setSettings({ ...c })}
               onStep={() => run(() => api('POST', `/collars/${c.id}/demo-step`, { pace_m: walking.pace }))}
               onWalk={() => setWalking(w => ({ ...w, id: w.id === c.id ? null : c.id }))}
+              onPause={(pause) => pauseCollar(c, pause)}
             />
           ))}
           {paddocks.length > 0 && (
@@ -530,10 +536,14 @@ export default function Collars({ currentUser, animals = [] }) {
               {paddocks.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
-          {!settings.is_demo && (
+          {!settings.is_demo && settings.paused && (
+            <p className="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 mb-4">This collar is paused.
+              Resume tracking first (on the collar's card), then choose how often it reports.</p>
+          )}
+          {!settings.is_demo && !settings.paused && (
             <Field label="How quickly do you want to know?" hint="Checking more often means faster warnings but a shorter battery life. Your new setting starts when the collar next sends an update.">
               <div className="space-y-2">
-                {Object.entries(presets).filter(([k]) => k !== 'demo').map(([k, p]) => (
+                {Object.entries(presets).filter(([k, p]) => k !== 'demo' && !p.hidden).map(([k, p]) => (
                   <label key={k} className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 cursor-pointer ${settings.preset === k ? 'border-bark-500 bg-bark-50' : 'border-gray-200'}`}>
                     <input type="radio" name="preset" checked={settings.preset === k} onChange={() => setSettings({ ...settings, preset: k })} className="accent-bark-500" />
                     <span className="flex-1"><span className="font-semibold text-gray-900">{p.label}</span><br /><span className="text-xs text-gray-500">Battery lasts {p.battery}</span></span>
@@ -584,7 +594,7 @@ function SetupStep({ n, done, title, text, action }) {
 }
 
 function Legend() {
-  const items = [['inside', 'Inside'], ['edge', 'Near the fence'], ['outside', 'Outside'], ['quiet', 'No signal']];
+  const items = [['inside', 'Inside'], ['edge', 'Near the fence'], ['outside', 'Outside'], ['quiet', 'No signal'], ['paused', 'Paused']];
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 px-1">
       {items.map(([k, l]) => (
@@ -595,10 +605,9 @@ function Legend() {
   );
 }
 
-function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings, onStep, onWalk, onConnect }) {
+function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings, onStep, onWalk, onConnect, onPause }) {
   const text = (STATUS_TEXT[c.status] || (() => c.status))(c);
   const help = STATUS_HELP[c.status];
-  const lowBatt = c.battery_pct != null && c.battery_pct < 20;
   const alarms = (c.alarms || []).filter(a => ALARM_TEXT[a]);
   return (
     <div className={`pf-card p-4 transition ${selected ? 'ring-2 ring-bark-500' : ''} ${c.status === 'outside' ? 'border-red-300' : ''}`}>
@@ -610,11 +619,7 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
             <p className={`text-sm font-semibold ${c.status === 'outside' ? 'text-red-700' : c.status === 'inside' ? 'text-green-800' : 'text-gray-700'}`}>{text}</p>
             <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-3 flex-wrap">
               <span>Last heard {c.seen_ago}</span>
-              {c.battery_pct != null && (
-                <span className={`flex items-center gap-1 ${lowBatt ? 'text-red-700 font-semibold' : ''}`}>
-                  {lowBatt ? <BatteryLow size={13} /> : <BatteryMedium size={13} />}{c.battery_pct}%
-                </span>
-              )}
+              {!c.is_demo && c.status !== 'waiting' && <BatteryGauge pct={c.battery_pct} volts={c.battery_v} level={c.battery_level} seenAgo={c.seen_ago} />}
               {c.settings_waiting > 0 && <span className="flex items-center gap-1"><Radio size={12} />{c.settings_waiting} setting{c.settings_waiting === 1 ? '' : 's'} waiting</span>}
             </p>
           </div>
@@ -626,6 +631,11 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
         </div>
       )}
       {help && <p className="text-xs text-gray-600 bg-cream rounded-lg px-3 py-2 mt-2">{help}</p>}
+      {(c.battery_level === 'low' || c.battery_level === 'critical') && !c.is_demo && (
+        <p className={`text-xs font-semibold mt-2 ${c.battery_level === 'critical' ? 'text-red-700' : 'text-amber-800'}`}>
+          {c.battery_level === 'critical' ? 'Battery almost empty: replace it now or the collar will stop sending.' : 'Battery low: plan to replace it soon.'}</p>
+      )}
+      {!c.is_demo && <div className="mt-2"><PowerNote c={c} /></div>}
       <div className="flex flex-wrap gap-1.5 mt-3">
         {c.is_demo ? (
           <>
@@ -635,7 +645,10 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
         ) : c.status === 'waiting' ? (
           <Button size="sm" icon={Radio} onClick={onConnect} disabled={busy}>Connect it</Button>
         ) : (
-          <Button size="sm" variant="secondary" icon={Crosshair} onClick={onLocate} disabled={busy}>Find it now</Button>
+          <>
+            {!c.paused && <Button size="sm" variant="secondary" icon={Crosshair} onClick={onLocate} disabled={busy}>Find it now</Button>}
+            <PauseButton c={c} busy={busy} onToggle={onPause} />
+          </>
         )}
         <Button size="sm" variant="ghost" icon={Settings2} onClick={onSettings}>Settings</Button>
       </div>

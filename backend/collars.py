@@ -42,7 +42,28 @@ PRESETS = {
     'fast':     {'interval': 10, 'steps': 120, 'label': 'Every 10 minutes',      'battery': 'about 4 months'},
     'balanced': {'interval': 30, 'steps': 120, 'label': 'Every 30 minutes',      'battery': 'about 1 year'},
     'saver':    {'interval': 60, 'steps': 120, 'label': 'Every hour',            'battery': 'about 2 years'},
+    # "Pause tracking". The GA5067 can't be switched off remotely (only with
+    # its magnet), and it only picks up commands when it reports. So a paused
+    # collar still checks in twice a day, which keeps "Resume" possible.
+    'paused':   {'interval': 720, 'steps': 120, 'label': 'Paused: checks in every 12 hours', 'battery': 'several years',
+                 'hidden': True},
 }
+PAUSED = 'paused'
+# Battery: the collar reports volts and percent in every message. Its
+# Li-SOCl2 cell sits near 3.6 V most of its life and falls fast at the end.
+BATTERY_LOW_PCT, BATTERY_CRITICAL_PCT = 20, 10
+
+
+def battery_level(pct, volts):
+    """'good' / 'low' / 'critical' / None (not heard yet), for the colour and the advice."""
+    if pct is None and volts is None:
+        return None
+    v = float(volts) if volts is not None else None
+    if (pct is not None and pct < BATTERY_CRITICAL_PCT) or (v is not None and 0 < v < 3.2):
+        return 'critical'
+    if (pct is not None and pct < BATTERY_LOW_PCT) or (v is not None and 0 < v < 3.4):
+        return 'low'
+    return 'good'
 # "Track live": the collar reports every minute (the fastest the GA5067 allows,
 # per its AT-command PDF) for a while, then goes back to the farmer's setting.
 LIVE_DEFAULT_MIN, LIVE_MAX_MIN = 30, 120
@@ -96,6 +117,7 @@ SCHEMA = [
       live_minutes  INT NULL,                     -- "Track live" asked for this long, not yet picked up
       next_rid      INT NOT NULL DEFAULT 1,       -- next downlink request id (1-250)
       apn           VARCHAR(60),                  -- the SIM's APN, for the setup sheet
+      resume_preset VARCHAR(12) NULL,             -- while paused: the setting to go back to
       created_by    INT NULL,
       created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       claimed_at    TIMESTAMP NULL,
@@ -173,6 +195,7 @@ def ensure_schema(c):
         ('collars', 'next_rid', 'ALTER TABLE collars ADD COLUMN next_rid INT NOT NULL DEFAULT 1'),
         ('collars', 'apn', 'ALTER TABLE collars ADD COLUMN apn VARCHAR(60)'),
         ('collars', 'setup_started_at', 'ALTER TABLE collars ADD COLUMN setup_started_at TIMESTAMP NULL'),
+        ('collars', 'resume_preset', 'ALTER TABLE collars ADD COLUMN resume_preset VARCHAR(12) NULL'),
     ]:
         c.execute("""SELECT COUNT(*) AS n FROM information_schema.COLUMNS
                      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME=%s""", (table, column))
@@ -323,6 +346,50 @@ def queue_preset(c, collar_id, preset):
            'Setting: fix even when standing still' if p['steps'] == 0 else 'Setting: skip fixes when resting', rid)
 
 
+# Commands still on their way to the collar, and whether the waiting ones
+# undo a pause the collar has already taken up (so the page can say
+# "resuming…"). Used in the farmer's and the admin's collar lists.
+WAITING_SQL = """
+    (SELECT COUNT(*) FROM collar_commands cc WHERE cc.collar_id=col.id AND cc.status IN ('pending','sent')) AS settings_waiting,
+    (SELECT COUNT(*) FROM collar_commands cc WHERE cc.collar_id=col.id AND cc.status IN ('pending','sent')
+        AND cc.purpose LIKE 'Setting: report%%') AS schedule_waiting,
+    (col.preset <> 'paused'
+     AND EXISTS (SELECT 1 FROM collar_commands cc WHERE cc.collar_id=col.id AND cc.status IN ('pending','sent')
+                    AND cc.purpose LIKE 'Setting: report%%')
+     -- the schedule the collar had (or was being sent) before the one now waiting
+     AND (SELECT c3.purpose FROM collar_commands c3 WHERE c3.collar_id=col.id AND c3.status IN ('acked','sent')
+             AND c3.purpose LIKE 'Setting: report%%'
+             AND c3.id < (SELECT MAX(c4.id) FROM collar_commands c4 WHERE c4.collar_id=col.id
+                           AND c4.status IN ('pending','sent') AND c4.purpose LIKE 'Setting: report%%')
+           ORDER BY c3.id DESC LIMIT 1) LIKE 'Setting: report paused%%') AS was_paused"""
+
+
+def set_paused(c, collar, pause):
+    """Pause or resume tracking. Returns the new preset. Takes effect when the
+    collar next reports (it can't be reached in between)."""
+    cid = collar['id']
+    if pause:
+        if collar['preset'] == PAUSED:
+            return PAUSED
+        c.execute("""UPDATE collars SET resume_preset=%s, preset=%s, live_until=NULL, live_minutes=NULL
+                      WHERE id=%s""", (collar['preset'], PAUSED, cid))
+        new = PAUSED
+    else:
+        if collar['preset'] != PAUSED:
+            return collar['preset']
+        new = collar.get('resume_preset') or ('demo' if collar.get('is_demo') else 'balanced')
+        # Fence state starts fresh: the animal may have moved a lot while paused.
+        c.execute("UPDATE collars SET preset=%s, resume_preset=NULL, zone_state=NULL, out_streak=0 WHERE id=%s", (new, cid))
+    if not collar.get('is_demo'):
+        queue_preset(c, cid, new)
+    return new
+
+
+def queue_restart(c, collar_id):
+    rid = _next_request_id(c, collar_id)
+    _queue(c, collar_id, ga5067.restart(rid), 'Restart the collar', rid)
+
+
 def zw_now():
     """The time on the collar's own clock (Zimbabwe, UTC+2)."""
     return datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=ZW_UTC_OFFSET_H)
@@ -425,7 +492,8 @@ def ingest(c, create_notification, collar, frames):
         last_fix = f['fix_time']
         updates.update(last_fix_at=f['fix_time'], last_lat=f['lat'], last_lon=f['lon'],
                        last_dist_m=None if dist is None else round(dist, 1))
-        if paddock:
+        # Paused: keep the position, but no fence warnings (the farmer switched them off).
+        if paddock and collar.get('preset') != PAUSED:
             state, ev = gf.evaluate(state, dist, paddock['buffer_m'])
             if ev == 'breach':
                 _event(c, create_notification, collar, 'breach', f"🚨 {name} has left {paddock['name']}",
@@ -446,6 +514,11 @@ def ingest(c, create_notification, collar, frames):
                 if new & (1 << bit) and not prev_alarm & (1 << bit):
                     title, msg = ALARM_EVENTS[key]
                     pct = f.get('battery_pct', '?')
+                    if key == 'low_battery':
+                        volts = f' ({f["battery_v"]:.2f} V)' if f.get('battery_v') is not None else ''
+                        when = 'now' if isinstance(pct, int) and pct < BATTERY_CRITICAL_PCT else 'soon'
+                        msg = (f"The collar on {{name}} is at {{pct}}% battery{volts}. Replace the battery {when} "
+                               f"so you don't lose tracking.")
                     _event(c, create_notification, collar, key, title.format(name=name),
                            msg.format(name=name, pct=pct), updates.get('last_lat'), updates.get('last_lon'))
             # Alarm frames are one-off reports; position/heartbeat frames carry the current state.
@@ -695,6 +768,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
             status = 'waiting'
         elif seen is not None and seen > quiet_limit:
             status = 'quiet'
+        elif col['preset'] == PAUSED:
+            status = 'paused'
         elif not col['paddock_id']:
             status = 'no_paddock'
         elif col['zone_state'] == 'out':
@@ -716,10 +791,34 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         # Asked for, but the collar hasn't checked in to pick it up yet.
         v['live_requested'] = bool(col.get('live_minutes')) and col.get('live_until') is None
         v['every_min'] = PRESETS.get(col['preset'], PRESETS['balanced'])['interval']
+        v.update(_power_view(col))
         for k in ('token', 'seen_s', 'fix_s', 'live_left_s', 'live_until', 'live_minutes', 'next_rid', 'apn',
-                  'demo_step', 'out_streak', 'created_by'):
+                  'demo_step', 'out_streak', 'created_by', 'resume_preset', 'was_paused', 'schedule_waiting'):
             v.pop(k, None)
         return v
+
+    def _power_view(col):
+        """Battery and pause state, shared by the farmer's and the admin's views."""
+        # Only the reporting-schedule command decides "pausing…" / "resuming…".
+        # (The collar takes one command per check-in, so others may queue behind it.)
+        waiting = int(col.get('schedule_waiting') or 0)
+        paused = col['preset'] == PAUSED
+        seen = col.get('seen_s')
+        # When it reports next, on the setting it is still running (the old one while a change waits).
+        running = PRESETS.get(col.get('resume_preset') if paused and waiting else
+                              (PAUSED if (not paused and waiting and col.get('was_paused')) else col['preset']),
+                              PRESETS['balanced'])['interval']
+        next_min = max(0, math.ceil((running * 60 - seen) / 60)) if seen is not None else None
+        alarms = ga5067.decode_alarm(col['alarm_byte'] or 0)
+        return {
+            'paused': paused,
+            'pause_pending': paused and waiting > 0,
+            'resume_pending': (not paused) and waiting > 0 and bool(col.get('was_paused')),
+            'next_checkin_min': next_min,
+            'battery_v': float(col['battery_v']) if col.get('battery_v') is not None else None,
+            'battery_level': battery_level(col.get('battery_pct'), col.get('battery_v')),
+            'switched_off': 'powered_off' in alarms,
+        }
 
     def _check_quiet(c, cols):
         """Raise the "gone quiet" alert the first time a farmer's collar list
@@ -739,7 +838,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
                TIMESTAMPDIFF(SECOND, col.last_seen_at, NOW()) AS seen_s,
                TIMESTAMPDIFF(SECOND, col.last_fix_at, UTC_TIMESTAMP()) AS fix_s,
                TIMESTAMPDIFF(SECOND, NOW(), col.live_until) AS live_left_s,
-               (SELECT COUNT(*) FROM collar_commands cc WHERE cc.collar_id=col.id AND cc.status IN ('pending','sent')) AS settings_waiting
+               """ + WAITING_SQL + """
           FROM collars col
           LEFT JOIN animals a ON a.id = col.animal_id
           LEFT JOIN paddocks p ON p.id = col.paddock_id
@@ -925,7 +1024,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         if 'apn' in d and not col['is_demo']:
             sets.append('apn=%s'); vals.append(_norm_apn(d['apn']) or 'default')
         if 'preset' in d:
-            if d['preset'] not in PRESETS or (d['preset'] == 'demo' and not col['is_demo']):
+            if d['preset'] not in PRESETS or d['preset'] == PAUSED or (d['preset'] == 'demo' and not col['is_demo']):
                 db.close(); return jsonify({"error": "Unknown setting"}), 400
             sets += ['preset=%s', 'live_until=NULL', 'live_minutes=NULL']; vals.append(d['preset'])
             if not col['is_demo']:
@@ -1021,6 +1120,20 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         db.commit(); db.close()
         return jsonify({"walked_m": round(walked % loop, 1), "loop_m": round(loop, 1), "frame": frame.hex().upper()})
 
+    @app.route('/collars/<int:collar_id>/pause', methods=['POST'])
+    @require_auth
+    @require_role('Farmer')
+    def pause_collar(collar_id):
+        """{"pause": true} pauses tracking, {"pause": false} resumes it."""
+        pause = bool((request.json or {}).get('pause', True))
+        db = get_db(); c = db.cursor()
+        col = _owned(c, collar_id)
+        if not col:
+            db.close(); return jsonify({"error": "Collar not found"}), 404
+        new = set_paused(c, col, pause)
+        db.commit(); db.close()
+        return jsonify({"preset": new, "paused": new == PAUSED})
+
     @app.route('/collars/<int:collar_id>/live', methods=['POST'])
     @require_auth
     @require_role('Farmer')
@@ -1036,6 +1149,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
             db.close(); return jsonify({"error": "Collar not found"}), 404
         if col['is_demo']:
             db.close(); return jsonify({"error": "Demo collars move with the Walk button"}), 400
+        if col['preset'] == PAUSED and minutes > 0:
+            db.close(); return jsonify({"error": "This collar is paused. Resume it first, then track live."}), 400
         if minutes <= 0:
             c.execute("UPDATE collars SET live_until=NULL, live_minutes=NULL WHERE id=%s", (collar_id,))
             queue_preset(c, collar_id, col['preset'])
@@ -1251,7 +1366,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
     def admin_collars():
         db = get_db(); c = db.cursor()
         c.execute("""SELECT col.id, col.serial, col.model, col.claim_code, col.is_demo, col.owner_id, col.preset, col.apn,
-                            col.last_seen_at, col.battery_pct, col.firmware, col.transport, col.created_at, col.claimed_at,
+                            col.last_seen_at, col.battery_pct, col.battery_v, col.alarm_byte, col.resume_preset,
+                            col.firmware, col.transport, col.created_at, col.claimed_at, """ + WAITING_SQL + """,
                             u.full_name AS owner_name, u.phone AS owner_phone, a.name AS animal_name,
                             TIMESTAMPDIFF(SECOND, col.last_seen_at, NOW()) AS seen_s,
                             (SELECT COUNT(*) FROM collar_raw_uplinks r WHERE r.collar_id=col.id) AS raw_count
@@ -1262,7 +1378,11 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
                       ORDER BY col.id DESC LIMIT 500""", (request.args.get('demo') == '1',))
         rows = []
         for r in c.fetchall():
-            r = _row(r); r['seen_ago'] = _ago(r.pop('seen_s')); rows.append(r)
+            pv = _power_view(r)
+            r = _row(r); r.update(pv); r['seen_ago'] = _ago(r.pop('seen_s'))
+            for k in ('resume_preset', 'was_paused', 'schedule_waiting', 'alarm_byte'):
+                r.pop(k, None)
+            rows.append(r)
         c.execute("SELECT COUNT(*) AS n FROM collar_raw_uplinks WHERE collar_id IS NULL")
         unknown = c.fetchone()['n']
         db.close()
@@ -1323,6 +1443,35 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         c.execute("UPDATE collars SET apn=%s WHERE id=%s AND NOT is_demo", (apn, collar_id))
         db.commit(); db.close()
         return jsonify({"message": "Saved"})
+
+    @app.route('/admin/collars/<int:collar_id>/pause', methods=['POST'])
+    @require_auth
+    @require_admin
+    def admin_pause_collar(collar_id):
+        pause = bool((request.json or {}).get('pause', True))
+        db = get_db(); c = db.cursor()
+        c.execute("SELECT * FROM collars WHERE id=%s", (collar_id,))
+        col = c.fetchone()
+        if not col:
+            db.close(); return jsonify({"error": "Collar not found"}), 404
+        new = set_paused(c, col, pause)
+        db.commit(); db.close()
+        return jsonify({"preset": new, "paused": new == PAUSED})
+
+    @app.route('/admin/collars/<int:collar_id>/restart', methods=['POST'])
+    @require_auth
+    @require_admin
+    def admin_restart_collar(collar_id):
+        db = get_db(); c = db.cursor()
+        c.execute("SELECT id, is_demo FROM collars WHERE id=%s", (collar_id,))
+        col = c.fetchone()
+        if not col or col['is_demo']:
+            db.close(); return jsonify({"error": "Collar not found"}), 404
+        c.execute("SELECT 1 FROM collar_commands WHERE collar_id=%s AND status IN ('pending','sent') AND purpose='Restart the collar'", (collar_id,))
+        if not c.fetchone():
+            queue_restart(c, collar_id)
+        db.commit(); db.close()
+        return jsonify({"message": "The collar will restart when it next checks in."})
 
     @app.route('/admin/collar-uplinks', methods=['GET'])
     @require_auth

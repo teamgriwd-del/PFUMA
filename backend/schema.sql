@@ -979,6 +979,7 @@ CREATE TABLE IF NOT EXISTS collars (
   next_rid      INT NOT NULL DEFAULT 1,
   apn           VARCHAR(60),
   setup_started_at TIMESTAMP NULL,
+  resume_preset VARCHAR(12) NULL,             -- while paused: the setting to go back to
   created_by    INT NULL,
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   claimed_at    TIMESTAMP NULL,

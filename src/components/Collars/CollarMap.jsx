@@ -11,6 +11,7 @@ export const STATUS_COLOR = {
   quiet: '#78716C',
   waiting: '#A8A29E',
   no_paddock: '#7A3F0B',
+  paused: '#64748B',
 };
 
 // Trails get their own colours so two animals' paths never look like one.

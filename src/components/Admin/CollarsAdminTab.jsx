@@ -9,6 +9,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, FileSearch, Bluetooth } from 'lucide-react';
 import SetupGuide from '../Collars/SetupGuide';
 import BleConsole from '../Collars/BleConsole';
+import { BatteryGauge, powerNote, PAUSE_CONFIRM } from '../Collars/Power';
 import { API } from '../../config';
 import { Badge, ActionButton, TableFrame, Th, Td, MobileRow, fmtDateTime } from './adminTable';
 
@@ -93,13 +94,40 @@ export default function CollarsAdminTab({ currentUser }) {
     if (r.ok) setSheet(await r.json());
   };
 
-  const status = c => !c.last_seen_at ? <Badge tone="amber" title="Open the setup sheet to finish setting it up">Not connected yet</Badge>
-    : <Badge tone="green" title={fmtDateTime(c.last_seen_at)}>Heard {c.seen_ago}</Badge>;
+  const status = c => (
+    <div className="space-y-1">
+      {!c.last_seen_at ? <Badge tone="amber" title="Open the setup sheet to finish setting it up">Not connected yet</Badge>
+        : <Badge tone="green" title={fmtDateTime(c.last_seen_at)}>Heard {c.seen_ago}</Badge>}
+      {c.switched_off ? <Badge tone="red">Switched off</Badge>
+        : c.pause_pending ? <Badge tone="amber" title={powerNote(c)?.text}>Pausing…</Badge>
+        : c.resume_pending ? <Badge tone="amber" title={powerNote(c)?.text}>Resuming…</Badge>
+        : c.paused ? <Badge tone="gray" title={powerNote(c)?.text}>Paused</Badge> : null}
+    </div>
+  );
+  const power = (c, pause) => post(`/admin/collars/${c.id}/pause`, { pause },
+    pause ? `${c.serial} will pause when it next checks in.` : `${c.serial} will resume when it next checks in.`);
+  const restart = (c) => {
+    if (!window.confirm(`Restart collar ${c.serial}?
+
+It restarts the next time it checks in, then carries on with its settings. Use this if it seems stuck.`)) return;
+    post(`/admin/collars/${c.id}/restart`, {}, `${c.serial} will restart when it next checks in.`);
+  };
+  const post = async (path, body, ok) => {
+    const r = await fetch(`${API}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    setMsg(r.ok ? ok : (d.error || 'Could not send that to the collar'));
+    load();
+  };
+  const battery = c => <BatteryGauge pct={c.battery_pct} volts={c.battery_v} level={c.battery_level} seenAgo={c.seen_ago} />;
   const owner = c => c.owner_name ? <>{c.owner_name}<br /><span className="text-xs text-gray-500">{c.owner_phone}{c.animal_name ? ` · ${c.animal_name}` : ''}</span></> : <span className="text-gray-500">In stock (not claimed)</span>;
   const actions = c => (
     <div className="flex justify-end gap-1.5 flex-wrap">
       <ActionButton onClick={() => openSheet(c)}>{c.last_seen_at ? 'Setup sheet' : 'Connect it'}</ActionButton>
       <ActionButton onClick={() => setRaw(c)}>What it sent ({c.raw_count})</ActionButton>
+      {c.last_seen_at && !c.is_demo && (c.paused
+        ? <ActionButton onClick={() => power(c, false)}>Resume</ActionButton>
+        : <ActionButton onClick={() => { if (window.confirm(PAUSE_CONFIRM)) power(c, true); }}>Pause</ActionButton>)}
+      {c.last_seen_at && !c.is_demo && <ActionButton onClick={() => restart(c)}>Restart</ActionButton>}
     </div>
   );
 
@@ -115,7 +143,7 @@ export default function CollarsAdminTab({ currentUser }) {
           <input value={apn} onChange={e => setApn(e.target.value)} placeholder="default" className="border border-gray-300 rounded-xl px-3 py-2 w-44" />
         </label>
         <ActionButton tone="primary" type="submit" disabled={serial.trim().length < 4}><Plus size={13} className="inline mr-1" />Register collar</ActionButton>
-        {msg && <p className="text-sm text-red-700 w-full">{msg}</p>}
+        {msg && <p className="text-sm text-gray-800 w-full" role="status">{msg}</p>}
         <button type="button" onClick={() => setBle(true)} className="text-sm font-semibold text-bark-600 flex items-center gap-1">
           <Bluetooth size={14} />Bluetooth console
         </button>
@@ -140,7 +168,7 @@ export default function CollarsAdminTab({ currentUser }) {
                   <Td><p className="font-semibold text-gray-900">{c.serial}</p><p className="text-xs text-gray-500 font-mono">{c.claim_code} · {c.model}</p></Td>
                   <Td>{owner(c)}</Td>
                   <Td>{status(c)}</Td>
-                  <Td className="tabular-nums">{c.battery_pct != null ? `${c.battery_pct}%` : '—'}</Td>
+                  <Td>{battery(c)}</Td>
                   <Td className="text-xs text-gray-600">{c.transport || '—'}{c.firmware ? ` · fw ${c.firmware}` : ''}</Td>
                   <Td align="right">{actions(c)}</Td>
                 </tr>
@@ -151,7 +179,7 @@ export default function CollarsAdminTab({ currentUser }) {
         <div className="md:hidden divide-y divide-gray-100">
           {data.collars.map(c => (
             <MobileRow key={c.id} title={c.serial} subtitle={c.claim_code}
-              fields={[['Farmer', owner(c)], ['Contact', status(c)], ['Battery', c.battery_pct != null ? `${c.battery_pct}%` : '—']]}
+              fields={[['Farmer', owner(c)], ['Contact', status(c)], ['Battery', battery(c)]]}
               actions={actions(c)} />
           ))}
         </div>

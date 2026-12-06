@@ -239,6 +239,12 @@ def trigger_fix() -> bytes:
     return _down(0x01)
 
 
+def restart(request_id: int) -> bytes:
+    """§3.8: restart the collar (example 00B501B6). The only power-related
+    command the GA5067 takes: switching it off and on is done with the magnet."""
+    return _down(0xB5, bytes([request_id]))
+
+
 def set_schedule(request_id: int, periods: list) -> bytes:
     """§3.1. periods: up to 3 dicts {interval_min, start:'HH:MM', end:'HH:MM'}.
     One period 00:00-23:59 means "all day"."""

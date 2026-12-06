@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  BatteryLow, Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity,
+  Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity,
 } from 'lucide-react';
 import { Button } from '../ui';
 import CollarMap, { STATUS_COLOR, trailColor } from './CollarMap';
+import { BatteryGauge, PowerNote, PauseButton } from './Power';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const compass = (deg) => (deg == null ? '' : COMPASS[Math.round(deg / 45) % 8]);
@@ -15,7 +16,7 @@ const fenceText = (c) => {
 };
 
 const STATUS_SHORT = {
-  inside: 'Inside', edge: 'Near the fence', outside: 'Outside', quiet: 'No update', waiting: 'Waiting', no_paddock: 'No paddock',
+  inside: 'Inside', edge: 'Near the fence', outside: 'Outside', quiet: 'No update', waiting: 'Waiting', no_paddock: 'No paddock', paused: 'Paused',
 };
 
 const PACES = [
@@ -30,7 +31,7 @@ const WINDOWS = [[15, '15 min'], [60, '1 hour'], [360, '6 hours'], [1440, '24 ho
  * Live dashboard: every collared animal moving on the map, its trail, and
  * the numbers behind it (distance to the fence, speed, heading, battery).
  */
-export default function LiveBoard({ api, paddocks, walking, setWalking, tick, onSettings, onConnect, run, busy }) {
+export default function LiveBoard({ api, paddocks, walking, setWalking, tick, onSettings, onConnect, run, busy, onPause }) {
   const [data, setData] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [follow, setFollow] = useState(false);
@@ -65,13 +66,14 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
   const collars = data.collars.map(c => ({ ...c, display_name: c.animal_name || c.label || c.serial }));
   const sel = collars.find(c => c.id === selectedId);
   const count = (k) => collars.filter(c => c.status === k).length;
-  const lowBatt = collars.filter(c => c.battery_pct != null && c.battery_pct < 20).length;
+  const lowBatt = collars.filter(c => !c.is_demo && (c.battery_level === 'low' || c.battery_level === 'critical')).length;
   const tiles = [
     ['Collared animals', collars.length, 'text-gray-900'],
     ['Inside', count('inside'), 'text-green-800'],
     ['Near the fence', count('edge'), 'text-amber-700'],
     ['Outside', count('outside'), 'text-red-700'],
     ['No update', count('quiet') + count('waiting'), 'text-stone-600'],
+    ['Paused', count('paused'), 'text-slate-600'],
     ['Low battery', lowBatt, lowBatt ? 'text-red-700' : 'text-gray-900'],
   ];
 
@@ -144,15 +146,15 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
                 <Stat label="Last move" value={sel.moved_m != null ? `${sel.moved_m.toFixed(1)} m` : '—'} />
                 <Stat label="Speed" value={sel.speed_kmh != null ? `${sel.speed_kmh} km/h` : '—'} />
                 <Stat label="Heading" value={sel.heading != null ? <span className="inline-flex items-center gap-1"><Navigation size={13} style={{ transform: `rotate(${sel.heading}deg)` }} />{compass(sel.heading)} ({sel.heading}°)</span> : '—'} />
-                <Stat label="Battery" value={sel.battery_pct != null ? `${sel.battery_pct}%` : '—'} />
                 <Stat label="Position" value={sel.last_lat != null ? <span className="font-mono text-xs">{Number(sel.last_lat).toFixed(6)}, {Number(sel.last_lon).toFixed(6)}</span> : '—'} wide />
                 <Stat label="Last update" value={sel.fix_ago || sel.seen_ago} wide />
+                {!sel.is_demo && <Stat label="Battery" value={<BatteryGauge size="lg" pct={sel.battery_pct} volts={sel.battery_v} level={sel.battery_level} seenAgo={sel.seen_ago} />} wide />}
               </dl>
               <label className="flex items-center gap-2 text-sm font-semibold text-gray-800 cursor-pointer">
                 <input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} className="accent-bark-500 w-4 h-4" />
                 Keep {sel.display_name} on screen
               </label>
-              <Controls c={sel} walking={walking} setWalking={setWalking} api={api} run={run} busy={busy} onSettings={onSettings} onConnect={onConnect} refresh={load} />
+              <Controls c={sel} walking={walking} setWalking={setWalking} api={api} run={run} busy={busy} onSettings={onSettings} onConnect={onConnect} refresh={load} onPause={onPause} />
             </>
           )}
         </aside>
@@ -186,7 +188,7 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
                     <td className="px-4 py-2.5 tabular-nums">{fenceText(c) || '—'}</td>
                     <td className="px-4 py-2.5 tabular-nums">{c.speed_kmh != null ? `${c.speed_kmh} km/h` : '—'}</td>
                     <td className="px-4 py-2.5">{c.heading != null ? `${compass(c.heading)} ${c.heading}°` : '—'}</td>
-                    <td className={`px-4 py-2.5 tabular-nums ${c.battery_pct != null && c.battery_pct < 20 ? 'text-red-700 font-semibold' : ''}`}>{c.battery_pct != null ? `${c.battery_pct}%` : '—'}</td>
+                    <td className="px-4 py-2.5">{c.is_demo ? '—' : <BatteryGauge pct={c.battery_pct} volts={c.battery_v} level={c.battery_level} seenAgo={c.seen_ago} />}</td>
                     <td className="px-4 py-2.5 text-gray-600">{c.fix_ago || c.seen_ago}</td>
                     <td className="px-4 py-2.5 font-mono text-xs text-gray-600">{c.last_lat != null ? `${Number(c.last_lat).toFixed(6)}, ${Number(c.last_lon).toFixed(6)}` : '—'}</td>
                   </tr>
@@ -199,7 +201,8 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
                   <button onClick={() => pick(c.id, true)} className={`w-full text-left px-4 py-3 ${c.id === selectedId ? 'bg-bark-50' : ''}`}>
                     <p className="font-semibold text-gray-900 flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full" style={{ background: STATUS_COLOR[c.status] }} />{c.display_name}
                       <span className="text-xs font-medium text-gray-500">· {c.fix_ago || c.seen_ago}</span></p>
-                    <p className="text-xs text-gray-600 mt-0.5">{STATUS_SHORT[c.status]}{fenceText(c) ? ` · ${fenceText(c)}` : ''}{c.battery_pct != null ? ` · ${c.battery_pct}% battery` : ''}</p>
+                    <p className="text-xs text-gray-600 mt-0.5">{STATUS_SHORT[c.status]}{fenceText(c) ? ` · ${fenceText(c)}` : ''}</p>
+                    {!c.is_demo && c.status !== 'waiting' && <p className="mt-1"><BatteryGauge pct={c.battery_pct} volts={c.battery_v} level={c.battery_level} /></p>}
                   </button>
                 </li>
               ))}
@@ -220,7 +223,7 @@ function Stat({ label, value, wide }) {
   );
 }
 
-function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnect, refresh }) {
+function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnect, refresh, onPause }) {
   // walking = { id: collar being auto-walked or null, pace: metres per step }
   const isWalking = walking.id === c.id;
   const { pace } = walking;
@@ -259,8 +262,21 @@ function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnec
       </div>
     );
   }
+  const toggle = (pause) => onPause && onPause(c, pause).then?.(() => refresh());
+  if (c.paused) {
+    return (
+      <div className="space-y-2 pt-3 border-t border-gray-100">
+        <PowerNote c={c} />
+        <div className="flex flex-wrap gap-1.5">
+          <PauseButton c={c} busy={busy} onToggle={toggle} />
+          <Button size="sm" variant="ghost" icon={Settings2} onClick={() => onSettings(c)}>Settings</Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 pt-3 border-t border-gray-100">
+      <PowerNote c={c} />
       {c.live_left_min ? (
         <p className="text-sm text-green-800"><b className="flex items-center gap-1.5"><Radio size={14} />Live tracking: {c.live_left_min} min left</b>
           A position every minute. Afterwards the collar goes back to {every} by itself, even if it has no signal then.
@@ -282,11 +298,11 @@ function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnec
         )}
         <Button size="sm" variant="ghost" icon={Crosshair} disabled={busy}
           onClick={() => run(() => api('POST', `/collars/${c.id}/locate`), 'Asked the collar where it is.')}>Find it now</Button>
+        <PauseButton c={c} busy={busy} onToggle={toggle} />
         <Button size="sm" variant="ghost" icon={Settings2} onClick={() => onSettings(c)}>Settings</Button>
         <Button size="sm" variant="ghost" icon={Radio} onClick={() => onConnect(c)}>New SIM? Reconnect</Button>
       </div>
       {c.settings_waiting > 0 && <p className="text-xs text-gray-500">{c.settings_waiting} change{c.settings_waiting === 1 ? '' : 's'} waiting for the collar to check in</p>}
-      {c.battery_pct != null && c.battery_pct < 20 && <p className="text-xs text-red-700 font-semibold flex items-center gap-1"><BatteryLow size={13} />Battery low</p>}
     </div>
   );
 }

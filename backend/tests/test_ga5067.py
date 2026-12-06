@@ -147,3 +147,34 @@ class Downlinks(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PowerAndBattery(unittest.TestCase):
+    """Added 2026-12-06 with Pause / Restart and the battery gauge."""
+
+    def test_restart_matches_the_pdf_example(self):
+        self.assertEqual(g.restart(1), h('00B501B6'))          # PDF §3.8
+
+    def test_restart_answer_is_read_as_a_command_response(self):
+        f = g.decode_frame(h('80B50101') + bytes([g.checksum(h('80B50101'))]))
+        self.assertEqual((f['kind'], f['request_id'], f['ok']), ('response', 1, True))
+
+    def test_real_collar_low_battery_alarm(self):
+        # Sent by Arnold's GA5067 on 2026-12-06 (cell measured 2.98 V with a meter).
+        f = g.decode_frame(h('800422012200C9'))
+        self.assertEqual((f['kind'], f['battery_v'], f['battery_pct']), ('alarm', 2.9, 0))
+        self.assertIn('low_battery', f['alarms'])
+
+    def test_battery_level(self):
+        import collars
+        self.assertIsNone(collars.battery_level(None, None))
+        self.assertEqual(collars.battery_level(99, 3.63), 'good')
+        self.assertEqual(collars.battery_level(16, 3.34), 'low')
+        self.assertEqual(collars.battery_level(0, 2.9), 'critical')
+        self.assertEqual(collars.battery_level(80, 3.1), 'critical')   # volts say it's nearly done
+
+    def test_paused_preset_keeps_the_collar_reachable(self):
+        import collars
+        p = collars.PRESETS[collars.PAUSED]
+        self.assertTrue(p['hidden'])
+        self.assertLessEqual(p['interval'], 24 * 60)   # still checks in at least daily, so Resume can reach it

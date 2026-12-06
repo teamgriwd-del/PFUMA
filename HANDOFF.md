@@ -151,6 +151,50 @@ and admin collar provisioning.
 **Status (2026-12-04, Claude): built and tested locally; not committed, pushed or deployed.** The Collars tab now
 exists, so task 3 (wording review) is ready too. Log in locally as farmer `0771000001` / `Pfuma2026!` → *Collars*.
 
+## Codex task 6 (2026-12-06): review battery + Pause/Resume + Restart (read-only)
+
+Uncommitted: `backend/ga5067.py`, `backend/collars.py`, `backend/app.py` (GET /animals), `backend/tests/test_ga5067.py`,
+`src/components/Collars/Power.jsx` (new), `Collars.jsx`, `LiveBoard.jsx`, `CollarMap.jsx`, `Admin/CollarsAdminTab.jsx`,
+`AnimalProfile/AnimalProfile.jsx`, `src/App.jsx`, `tools/e2e/e2e_power.py` (new). See the change-log entry above.
+
+Check:
+1. **Pause semantics:** `set_paused` and `queue_preset` with the one-command-per-check-in downlink. Can a collar end up
+   paused with no way back (a lost or failed schedule command, the request-id rest, live tracking ending while paused via
+   `end_live_if_due`, a preset PATCH racing a pause)? Is the `resume_preset` fallback right for demo collars?
+2. **`WAITING_SQL` / `_power_view`:** are pause_pending, resume_pending (`was_paused` subquery) and next_checkin_min
+   correct, including `%%` escaping (always executed with params?) and MySQL/MariaDB compatibility?
+3. **Restart (0xB5):** frame format, duplicate queuing, and whether a restart could drop other pending commands.
+4. **Battery:** `battery_level` thresholds (Li-SOCl2 3.6 V nominal), Decimal → float, the alert wording.
+5. **GET /animals `collar` field:** farmer-only, no token or other secrets leaked; extra query cost.
+6. **UI:** confirm dialogs, wording for farmers, and the herd refresh effect in App.jsx (loops, double fetches).
+
+Write "Codex response: battery + pause" with must-fix / should-fix / fine as is. No code edits, commits, pushes or deploys.
+
+## Codex response: battery + pause
+
+### Must-fix
+- `backend/collars.py:490-497`: paused collars still run the geofence evaluator and can raise breach/returned notifications from the position they send at their 12-hour check-in. Pause is described in the UI as stopping fence warnings. Suppress fence events while `preset == PAUSED` (while still recording the occasional position/battery), or change the pause contract and wording so it does not promise warnings stop.
+
+### Should-fix
+- `backend/schema.sql:948-983`: the `collars` table definition omits `resume_preset`, although `backend/collars.py:120,198` includes it in runtime schema and migration. Add it to the canonical schema too, so a fresh DB created from `schema.sql` matches the code without depending on the next startup migration.
+- `backend/collars.py:1464`: restart deduplication looks only for `status='pending'`. Once a restart downlink is marked `sent` but before its response is recorded, another click can queue a second restart. Treat pending and sent restarts as outstanding (or otherwise make the action idempotent through the ack window).
+- `backend/collars.py:356-361, 809-810`: `resume_pending` depends on a previously **acked** paused schedule. If a pause schedule is already `sent` and the farmer resumes before its response is ingested, the old pause is not in the acked subquery; the new schedule is queued but the view can omit “Resuming…” until the pause ack arrives. Include a sent pause command when deriving this transitional state, and keep the next-check-in estimate tied to the schedule actually active on the collar.
+
+### Fine as is
+- `backend/collars.py:363-380, 335-341`: pause stores the prior preset and resume restores it; `queue_preset` replaces unsent setting commands while preserving already-sent commands and their request IDs. If a schedule is lost/failed, the collar remains on its old check-in cadence, and a later resume can still be delivered. Pausing clears live tracking, so `end_live_if_due` cannot replace the paused schedule later. The demo fallback is `demo`, and demo controls do not expose remote pause.
+- `backend/collars.py:352-360, 834-835, 1362-1370`: the `LIKE` wildcards are doubled for DB-API percent interpolation, and both `WAITING_SQL` uses are executed with a parameter tuple. The scalar subquery and `TIMESTAMPDIFF` expressions are compatible with MySQL/MariaDB. The farmer list and admin list provide the columns `_power_view` needs.
+- `backend/ga5067.py:242-245` and `backend/tests/test_ga5067.py:150-157`: restart builds the PDF example `00B501B6` and the response parser test covers its request ID. The endpoint only queues a restart and does not delete other commands; the collar still receives one queued command per check-in.
+- `backend/collars.py:54-66, 508-515`: battery levels use both reported percentage and voltage, convert `Decimal` safely, and treat below 10% as critical in the alert wording. The voltage-only cutoffs are conservative heuristics; confirm them against additional real battery readings as they become available.
+- `backend/app.py:1707-1729`: the `/animals` addition is scoped to the farmer's own animals and selects no token or claim secret. It adds one batched collar query after existing per-animal lookups, not one query per animal.
+- `src/components/Collars/Power.jsx:38-74, 88-112`: confirm is required for farmer/admin pause and admin restart; resume is direct. The wording distinguishes “Pausing…”/“Resuming…” and explains the magnet for an immediate resume. The `App.jsx:3586-3595` refresh effect runs on tab changes, not on a timer; the default Dashboard tab avoids a duplicate fetch at login, while the existing `loadUserData` still loads animals once.
+
+### 2026-12-06, Codex: battery and pause review
+- **File:** `HANDOFF.md`. Reviewed the battery, pause/resume, restart, API, SQL, and UI changes. No application code changed.
+
+### Codex follow-up: fixes rechecked
+- The four findings above are addressed in the current diff: paused position frames skip geofence evaluation while alarms still process; resume clears zone state and outside streak; `resume_preset` is in `schema.sql`; restart deduplication includes sent commands; and `was_paused` recognizes the sent pause command while a resume schedule waits.
+- No remaining code blocker found for the described web + backend deployment. Keep the verified `resume_preset` column check in the VPS rollout, and validate the pause/resume behavior against the real collar after deployment.
+
 ## Codex task 5 (2026-12-06): review PFUMA's own Bluetooth setup (read-only)
 
 Before Arnold commits and deploys. Uncommitted files: `src/components/Collars/BleConsole.jsx` (new),
@@ -523,6 +567,47 @@ For all three tables, use labels with status colors (never color alone), consist
 
 ## Change log (newest first)
 
+### 2026-12-06, Codex: rechecked battery and pause fixes
+- **File:** `HANDOFF.md` only. Confirmed the four review findings are fixed in the current diff; no remaining code blocker found. No application code changed.
+
+### 2026-12-06 (late afternoon), Claude: Codex battery + pause review fixed (uncommitted)
+- **Must-fix:** `ingest` skips the fence check while `preset == 'paused'` (the position and battery are still saved;
+  SOS / removal / low-battery alarms still alert). Resume resets `zone_state` / `out_streak`, so the first fix after a
+  pause is judged fresh.
+- `schema.sql` collars gains `resume_preset`. Restart dedupe now counts `pending` and `sent`. `was_paused` = the
+  schedule (acked **or sent**) just before the one now waiting, so "Resuming…" shows even if the pause was never
+  answered.
+- Tests: e2e_power 20/20 (5 new: no breach while paused, positions still saved, Resuming with a sent pause, breach
+  again after resume, single restart). Unit 46, BLE/admin/farmer e2e pass, build OK.
+
+### 2026-12-06, Codex: battery and pause review
+- **File:** `HANDOFF.md` only. Reviewed the battery, Pause/Resume, Restart, API, SQL, and UI changes; recorded one must-fix and three should-fix findings above. No application code changed.
+
+### 2026-12-06 (afternoon), Claude: battery gauge + Pause/Resume + Restart, farmer and admin (uncommitted)
+- **Why:** Arnold wants to turn collars off/on remotely and see battery % and volts, farmers too, on their animals.
+- **Fact from the payload PDF:** there is **no remote power-off**. Downlinks are 0xB0 schedule, 0xB1, 0xB2, 0x01 fix,
+  **0xB5 restart**, 0x00 time, 0xC0-C2, 0xD0. Off/on stays with the magnet. The collar only takes commands when it
+  reports (one command per check-in), so "Pause" = a hidden preset `paused` (one report every 12 h). It's never
+  fully silent, so Resume can always reach it.
+- **Backend:** `ga5067.restart()` (matches the PDF's `00B501B6`). `collars.py`: preset `paused` (hidden), column
+  `resume_preset` (ensure_schema adds it), `set_paused()`, `queue_restart()`, `battery_level()` (good/low/critical
+  from % and volts), `WAITING_SQL` (settings_waiting, schedule_waiting, was_paused), `_power_view()` (paused,
+  pause_pending, resume_pending, next_checkin_min, battery_v, battery_level, switched_off). Routes:
+  `POST /collars/<id>/pause {pause}`, `POST /admin/collars/<id>/pause`, `POST /admin/collars/<id>/restart`.
+  PATCH refuses preset `paused`; live tracking is refused while paused. Low-battery alert now gives volts and says
+  "now" under 10 %. `app.py GET /animals` (farmer only) adds `collar` {battery, paused, switched_off, seen_ago}.
+- **Web:** new `Collars/Power.jsx` (BatteryIcon, BatteryGauge sm/lg, PowerNote, PauseButton). Used on the collar
+  card, the Live map panel, table and phone list (plus a "Paused" tile), the herd list chip, the animal page, and the
+  admin list (battery with volts, Pausing…/Paused/Switched off badges, Pause/Resume, Restart). The herd refreshes
+  when Herd Registry or Collars opens (`refreshAnimals` in App.jsx), so batteries aren't stuck at the login values.
+- **Tests:** unit 46 (5 new). New `tools/e2e/e2e_power.py` 15/15 (the real HTTP path: /up, /down one per check-in,
+  acks; uses the real collar's low-battery frame `800422012200C9`). e2e_ble_console, admin_setup and farmer_connect
+  pass. `e2e_live_ui` (place search / zoomed-out taps) fails the same **without** these changes (needs internet in
+  headless); `e2e_collars_api` "after 30 min" edits DB `pfuma_inotho_local`, but today's local backend uses `pfuma`
+  (test setup, not a regression).
+- **Deploy needs:** backend restart (PfumaBackend) + web build. Then check that the prod DB has
+  `collars.resume_preset` (ensure_schema should add it; verify, see the memory note on schema gaps).
+
 ### 2026-12-06 (midday), Claude: first REAL collar over Bluetooth + console taught its reply style (uncommitted)
 - **Field result (Arnold, collar BLE name `GN1S067`, modem `MA510_GL LTE Module`, TelOne SIM, APN internet.telone):**
   Bluetooth works with the Nordic UART service guess and CR+LF. The collar saved all 8 settings and read them back.
@@ -536,6 +621,12 @@ For all three tables, use labels with status colors (never color alone), consist
   signal" + what to do); `+CAT: Send NG` explained in the log; a clear summary when only the test send failed.
   `tools/e2e/e2e_ble_console.py` has a real-style fake collar (`window.__realStyle`): 20/20 checks pass, admin +
   farmer e2e pass, build OK.
+- **Field log #3 (Econet SIM, AT+LOG=ON):** `+NET: CATM` (LTE-M collar, confirmed). GPS works (`+R2: <lat>, <lon>, …`
+  fix in Harare). The test send stops at `CAT Task [AT+CSQ?] error`: it never reaches CPIN / CEREG, so the modem
+  never gets a network. The frame it tried to send, `800422012200C9`, decodes with our codec as an alarm: low_battery,
+  **battery 2.90 V, 0 %** (`+R1: 0, 0, 290, …` agrees). Suspects, in order: a flat or passivated Li-SOCl2 battery
+  (fresh = 3.6 V), then no LTE-M (Cat-M1) on Econet/TelOne. **Arnold measured 2.98 V at rest: the battery is dead. Next: new cell, then retest.** New lines seen: `+R1:` / `+R2:` reports,
+  `TRACK Status: 0->5`, `+LOG: DEBUG … CAT TX, <hex>`.
 - Arnold asked for an "LTE only" setting (like a phone's). The AT command PDF (§1.9) says the network type can only be
   queried (`AT+NET` → CAT1-CN / CAT1-EU / CAT-M), not set. Added `AT+NET` as a quick button and a note in the
   no-signal box. Open question for Agriseen: is there an undocumented command to choose the radio mode or bands?

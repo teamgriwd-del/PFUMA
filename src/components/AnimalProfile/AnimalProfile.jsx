@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import LifecycleTimeline from './LifecycleTimeline';
+import { BatteryGauge } from '../Collars/Power';
 import Lightbox from '../Lightbox';
 import { API } from '../../config';
 import { Hero, Button, StatusBadge, EmptyState, SearchInput, FilterSelect, FilterBar } from '../ui';
@@ -809,6 +810,16 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
               )}
             </div>
 
+            {selectedAnimal.collar && !selectedAnimal.collar.is_demo && (
+              <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100 mb-6" data-testid="animal-collar">
+                <p className="text-xs font-bold text-gray-400 uppercase mb-2">GPS collar {selectedAnimal.collar.serial}
+                  {selectedAnimal.collar.paused ? <span className="ml-2 normal-case text-slate-600">· tracking paused</span> : null}
+                  {selectedAnimal.collar.switched_off ? <span className="ml-2 normal-case text-red-700">· switched off</span> : null}</p>
+                <BatteryGauge size="lg" pct={selectedAnimal.collar.battery_pct} volts={selectedAnimal.collar.battery_v}
+                  level={selectedAnimal.collar.battery_level} seenAgo={selectedAnimal.collar.seen_ago} />
+              </div>
+            )}
+
             {/* Valuation */}
             <div className="bg-pfuma-green/5 border border-pfuma-green/20 rounded-2xl px-4 py-3 flex items-center justify-between mt-auto">
               <div>
@@ -1011,6 +1022,12 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
               </span>
               <span className="text-[0.6875rem] font-semibold text-gray-500">{a.species}</span>
               {marketLabel && <StatusBadge status={marketLabel} tone={marketTone} size="sm" />}
+              {a.collar && !a.collar.is_demo && (
+                <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-semibold text-gray-600 bg-gray-50 border border-gray-200 rounded px-1.5 py-0.5" data-testid="herd-collar">
+                  GPS collar{a.collar.paused ? ' · paused' : a.collar.switched_off ? ' · off' : ''}
+                  <BatteryGauge pct={a.collar.battery_pct} volts={null} level={a.collar.battery_level} seenAgo={a.collar.seen_ago} />
+                </span>
+              )}
             </div>
 
             <h4 className="pf-display text-lg text-gray-900 truncate">{a.name}</h4>

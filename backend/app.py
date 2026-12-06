@@ -1707,6 +1707,26 @@ def get_animals():
                       ORDER BY created_at DESC LIMIT 1""", (a['id'],))
         row = c.fetchone()
         a['marketplace_status'] = row['status'] if row else None
+    # A farmer's own herd: the collar each animal wears, with its battery, so
+    # the herd list can show it without opening Collars.
+    if requester['role'] == 'Farmer' and animals:
+        import collars as _col
+        c.execute("""SELECT id, animal_id, serial, is_demo, preset, battery_pct, battery_v, alarm_byte,
+                            TIMESTAMPDIFF(SECOND, last_seen_at, NOW()) AS seen_s
+                       FROM collars WHERE owner_id=%s AND animal_id IS NOT NULL""", (requester['id'],))
+        by_animal = {}
+        for r in c.fetchall():
+            by_animal[r['animal_id']] = {
+                'id': r['id'], 'serial': r['serial'], 'is_demo': bool(r['is_demo']),
+                'paused': r['preset'] == _col.PAUSED,
+                'battery_pct': r['battery_pct'],
+                'battery_v': float(r['battery_v']) if r['battery_v'] is not None else None,
+                'battery_level': _col.battery_level(r['battery_pct'], r['battery_v']),
+                'switched_off': bool((r['alarm_byte'] or 0) & 0x08),
+                'seen_ago': _col._ago(r['seen_s']) if r['seen_s'] is not None else None,
+            }
+        for a in animals:
+            a['collar'] = by_animal.get(a['id'])
     db.close()
     return jsonify(animals)
 

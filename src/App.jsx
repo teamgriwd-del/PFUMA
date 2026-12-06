@@ -3463,6 +3463,8 @@ const animalFromApi = (a) => ({
   // Only present when a Vet/Police oversight role fetches /animals (it
   // spans every farm, not just the caller's own) — undefined for a Farmer.
   ownerId: a.owner_id, ownerName: a.owner_name,
+  // A farmer's own animals: the GPS collar it wears (battery, paused), or null.
+  collar: a.collar || null,
 });
 
 // Backend serializes MySQL TIMESTAMPs as RFC 2822 strings — Date parses
@@ -3578,6 +3580,19 @@ function App() {
       } catch { /* not critical if this fails */ }
     }
   };
+
+  // Just the herd, again: collar batteries and pause states change after
+  // login, so the herd list and Collars refresh it whenever they're opened.
+  const refreshAnimals = useCallback(async () => {
+    if (!currentUser?.token) return;
+    try {
+      const res = await fetch(`${API}/animals`, { headers: { Authorization: `Bearer ${currentUser.token}` } });
+      if (res.ok) setAnimals((await res.json()).map(animalFromApi));
+    } catch { /* offline: keep what's loaded */ }
+  }, [currentUser?.token]);
+  useEffect(() => {
+    if (activeTab === 'profile' || activeTab === 'collars') refreshAnimals();
+  }, [activeTab, refreshAnimals]);
 
   const loadUserData = useCallback(async (user) => {
     const headers = { Authorization: `Bearer ${user.token}` };
