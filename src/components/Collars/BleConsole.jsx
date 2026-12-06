@@ -29,14 +29,38 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 /** Hide the collar's private token (…/ga5067/<token>/up) except its last 4 characters. */
 export const maskToken = (text) => String(text).replace(/(\/ga5067\/)([A-Za-z0-9_-]{8,})/g, (_, p, t) => `${p}••••${t.slice(-4)}`);
 
-/** 'ok' / 'error' from the reply's status line (a line that is exactly OK or ERROR), else null. */
-export const replyStatus = (text) => {
-  const lines = String(text).split(/\r\n|\n|\r/).map(l => l.trim()).filter(Boolean);
+/** The command's name, as the collar echoes it: AT+CAT=CFG,URL,"…" -> CAT, AT+TIMEZONE=2 -> TIMEZONE. */
+export const cmdName = (cmd) => (String(cmd).match(/^AT\+([A-Z0-9_]+)/i) || [])[1]?.toUpperCase() || '';
+
+/** The modem's own background traffic that the GA5067 mirrors over Bluetooth
+ *  (it polls signal with AT+CSQ? and asks the model with AT+CGMM). Not replies. */
+export const isChatter = (line) => /^AT(\+|$)/i.test(line) || /^\+CSQ:/i.test(line) || /^[A-Z0-9_]+ LTE Module$/i.test(line);
+
+/** 'ok' / 'error' for the reply to `cmd`, else null (not finished yet).
+ *  Standard modems end with OK / ERROR. The GA5067 instead echoes the setting
+ *  back ("+CAT: CFG, URL: …", "+TIMEZONE: 2"), and says "+CAT: Busy" or
+ *  "+CAT: Send NG" when it can't do it. */
+export const replyStatus = (text, cmd = '') => {
+  const name = cmdName(cmd);
+  const lines = String(text).split(/\r\n|\n|\r/).map(l => l.trim()).filter(l => l && !isChatter(l));
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (/^OK$/i.test(lines[i])) return 'ok';
-    if (/^(ERROR|\+CME ERROR\b.*|\+CMS ERROR\b.*)$/i.test(lines[i])) return 'error';
+    const l = lines[i];
+    if (/^OK$/i.test(l)) return 'ok';
+    if (/^(ERROR|\+CME ERROR\b.*|\+CMS ERROR\b.*)$/i.test(l)) return 'error';
+    if (name && new RegExp(`^\\+${name}\\s*:`, 'i').test(l)) return /:\s*(busy|send ng|error|fail)/i.test(l) ? 'error' : 'ok';
   }
   return null;
+};
+
+/** +CSQ: rssi,ber -> how good the mobile signal is (rssi 99 = no network). */
+export const signalFromCsq = (line) => {
+  const m = String(line).match(/^\+CSQ:\s*(\d+)\s*,/i);
+  if (!m) return null;
+  const v = Number(m[1]);
+  if (v === 99) return { v, level: 'none', label: 'No mobile signal' };
+  if (v < 10) return { v, level: 'weak', label: 'Weak mobile signal' };
+  if (v < 15) return { v, level: 'ok', label: 'OK mobile signal' };
+  return { v, level: 'good', label: 'Good mobile signal' };
 };
 
 const btn = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition disabled:opacity-40';
@@ -81,13 +105,18 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
   const [state, setState] = useState('idle'); // idle | connecting | ready | busy
   const [device, setDevice] = useState(null);
   const [err, setErr] = useState('');
-  const [log, setLog] = useState([]);           // {dir:'in'|'out'|'note', text}
+  const [log, setLog] = useState([]);           // {dir:'in'|'out'|'note'|'chatter', text}
   const [results, setResults] = useState({});   // line index -> 'ok' | 'error' | 'silent' | 'lost' | 'sending'
   const [cmd, setCmd] = useState('');
   const [found, setFound] = useState(null);
   const [custom, setCustom] = useState(() => localStorage.getItem(CUSTOM_KEY) || '');
   const [eol, setEol] = useState(() => localStorage.getItem(EOL_KEY) || 'crlf');
   const [showAdv, setShowAdv] = useState(false);
+  const [signal, setSignal] = useState(null);     // from the collar's +CSQ chatter
+  const [modem, setModem] = useState('');
+  const [sendFailed, setSendFailed] = useState(0); // '+CAT: Send NG' seen
+  const [showChatter, setShowChatter] = useState(false);
+  const curCmd = useRef('');
 
   const chan = useRef(null);        // {write, notify}
   const devRef = useRef(null);      // the connected BluetoothDevice
@@ -96,7 +125,7 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
   const logEnd = useRef(null);
 
   // The setup lines carry the collar's private token: never show it in full.
-  const add = (dir, text) => setLog(l => [...l.slice(-300), { dir, text: maskToken(text), t: Date.now() }]);
+  const add = (dir, text) => setLog(l => [...l.slice(-800), { dir, text: maskToken(text), t: Date.now() }]);
   useEffect(() => { logEnd.current?.scrollIntoView?.({ block: 'nearest' }); }, [log]);
   useEffect(() => { localStorage.setItem(EOL_KEY, eol); }, [eol]);
 
@@ -106,9 +135,20 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
   const rx = useRef('');
   const rxTimer = useRef(null);
   const settle = useRef(null);
+  const inLine = (line) => {
+    const sig = signalFromCsq(line);
+    if (sig) setSignal(sig);
+    if (/ LTE Module$/i.test(line)) setModem(line);
+    if (isChatter(line)) { add('chatter', line); return; }
+    add('in', line);
+    if (/^\+CAT:\s*Send NG/i.test(line)) {
+      setSendFailed(n => n + 1);
+      add('note', 'The collar tried to send to PFUMA over the mobile network and it failed (no signal, no data, or wrong APN).');
+    }
+  };
   const flushRx = () => {
     clearTimeout(rxTimer.current);
-    if (rx.current.trim()) add('in', rx.current.trim());
+    if (rx.current.trim()) inLine(rx.current.trim());
     rx.current = '';
   };
   const onNotify = useCallback((ev) => {
@@ -117,15 +157,15 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
     rx.current += text;
     const parts = rx.current.split(/\r\n|\n|\r(?=[\s\S])/);  // a CR at the very end may be half of CR+LF
     rx.current = parts.pop();
-    parts.filter(s => s.trim()).forEach(s => add('in', s.trim()));
+    parts.filter(s => s.trim()).forEach(s => inLine(s.trim()));
     clearTimeout(rxTimer.current);
     if (rx.current.trim()) rxTimer.current = setTimeout(flushRx, 800);
     // The reply is over once one of its lines is exactly OK or ERROR. Wait a
     // moment for trailing bytes (the LF after "OK\r", or text after OK) so
     // they don't land in the next reply.
-    if (waiter.current && replyStatus(heard.current)) {
+    if (waiter.current && replyStatus(heard.current, curCmd.current)) {
       clearTimeout(settle.current);
-      settle.current = setTimeout(() => waiter.current?.(replyStatus(heard.current)), 150);
+      settle.current = setTimeout(() => waiter.current?.(replyStatus(heard.current, curCmd.current)), 150);
     }
   }, []);
 
@@ -212,6 +252,7 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
     flushRx();
     clearTimeout(settle.current);
     heard.current = '';
+    curCmd.current = text;
     add('out', text);
     const done = new Promise(res => {
       const timer = setTimeout(() => { waiter.current = null; res('silent'); }, wait);
@@ -292,6 +333,17 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
         <p className="text-xs text-gray-500">Green light flashing? Tap <i>Connect</i> and pick the collar from the list (its name usually holds part of the serial).</p>
       )}
       {err && <p className="text-sm text-red-700">{err}</p>}
+      {(ready || busy) && signal && (
+        <div data-testid="ble-signal" className={`rounded-lg px-3 py-2 text-sm ${signal.level === 'none' ? 'bg-red-50 text-red-900 border border-red-200' : signal.level === 'weak' ? 'bg-amber-50 text-amber-900 border border-amber-200' : 'bg-green-50 text-green-900 border border-green-200'}`}>
+          <p className="font-semibold">{signal.label}{signal.level !== 'none' ? ` (${signal.v}/31)` : ''}{modem ? <span className="font-normal opacity-70"> · {modem}</span> : null}</p>
+          {signal.level === 'none' && (
+            <p className="text-xs mt-0.5">The collar can't find a mobile network, so it can't reach PFUMA yet. Try a <b>NetOne or Econet</b> SIM with
+              data (put it in a phone first and open a website), take the collar outside, and wait a minute. This updates by itself.
+              The collar's network type is fixed by its model (tap <code>AT+NET</code>: CAT1 or CAT-M); it can't be switched to "LTE only" like a phone, so the SIM's network must support that type.</p>
+          )}
+          {signal.level === 'weak' && <p className="text-xs mt-0.5">It may struggle to send. Move it outside or nearer a tower.</p>}
+        </div>
+      )}
 
       {lines?.length > 0 && Object.keys(results).length > 0 && (
         <ul className="text-xs space-y-1" data-testid="ble-results">
@@ -307,7 +359,8 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
           ))}
           {!busy && (
             <li className="pt-1 font-sans text-gray-600">
-              {okCount === lines.length ? 'The collar accepted every line. Now watch step 4 for "Connected".'
+              {okCount === lines.length ? (signal?.level === 'none' ? 'The collar saved every line, but it has no mobile signal yet (see above). Step 4 turns "Connected" once it gets signal.' : 'The collar accepted every line. Now watch step 4 for "Connected".')
+                : okCount === lines.length - 1 && results[lines.length - 1] !== 'ok' && /AT\+CAT=TEST/i.test(lines[lines.length - 1]) ? `The collar saved all its settings. Only the test send failed${signal?.level === 'none' || sendFailed ? ': it has no mobile connection yet (see above)' : ''}. Once it has signal, send AT+CAT=TEST,11223344 again (button below).`
                 : Object.values(results).includes('lost') ? 'The collar disconnected part-way. Hold the magnet 5–10 s, connect again and tap Configure again.' : '✓ accepted · ✗ refused · ? no answer. Check the log below; you can send a line again by typing it.'}
             </li>
           )}
@@ -315,9 +368,9 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
       )}
 
       <div className={`bg-gray-900 text-[11px] leading-relaxed rounded-xl p-2.5 overflow-y-auto font-mono ${compact ? 'h-32' : 'h-48'}`} data-testid="ble-log">
-        {log.length === 0 ? <p className="text-gray-500">Collar replies show here.</p> : log.map((e, i) => (
-          <p key={i} className={e.dir === 'out' ? 'text-sky-300' : e.dir === 'in' ? 'text-green-200' : 'text-gray-400 italic'}>
-            {e.dir === 'out' ? '> ' : e.dir === 'in' ? '< ' : ''}{e.text}
+        {log.length === 0 ? <p className="text-gray-500">Collar replies show here.</p> : log.filter(e => showChatter || e.dir !== 'chatter').map((e, i) => (
+          <p key={i} className={e.dir === 'out' ? 'text-sky-300' : e.dir === 'in' ? 'text-green-200' : e.dir === 'chatter' ? 'text-gray-500' : 'text-amber-200 italic'}>
+            {e.dir === 'out' ? '> ' : e.dir === 'in' || e.dir === 'chatter' ? '< ' : ''}{e.text}
           </p>
         ))}
         <span ref={logEnd} />
@@ -328,7 +381,7 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
         <button className={btnSecondary} type="submit" disabled={!ready || !cmd.trim()}><Send size={14} />Send</button>
       </form>
       <div className="flex flex-wrap gap-1.5">
-        {['AT', 'AT+CAT=CFG', 'AT+TPERIOD', 'AT+TIMEZONE', 'AT+LOG=ON', 'AT+CAT=TEST,11223344'].map(q => (
+        {['AT', 'AT+CAT=CFG', 'AT+NET', 'AT+TPERIOD', 'AT+TIMEZONE', 'AT+LOG=ON', 'AT+CAT=TEST,11223344'].map(q => (
           <button key={q} type="button" disabled={!ready} onClick={async () => { setState('busy'); await send(q); setState(s => (s === 'busy' ? 'ready' : s)); }}
             className="px-2 py-0.5 rounded-md border border-gray-200 text-[11px] font-mono text-gray-700 hover:bg-gray-50 disabled:opacity-40">{q}</button>
         ))}
@@ -336,6 +389,10 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
 
       {showAdv && (
         <div className="border-t border-gray-100 pt-3 space-y-2 text-xs text-gray-600">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={showChatter} onChange={e => setShowChatter(e.target.checked)} />
+            <span>Show the modem's background messages (AT+CSQ? signal checks) in the log</span>
+          </label>
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="ble-eol" className="font-semibold text-gray-800">Line ending</label>
             <select id="ble-eol" value={eol} onChange={e => setEol(e.target.value)} className="border border-gray-300 rounded-md px-1.5 py-1">

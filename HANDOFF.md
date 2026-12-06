@@ -46,8 +46,11 @@ Tested against a simulated collar (`tools/e2e/e2e_ble_console.py`, 10 checks) + 
 a BLE password. If Connect says "service PFUMA doesn't know", read it in nRF Connect and paste it under Advanced.
 **Needs deploy to use on the phone**, because the setup lines carry a token that must exist in the production DB.
 
+**DEPLOYED 2026-12-06 11:24:** GitHub `main` + VPS = `fbc7eec` (Bluetooth setup). Live bundle `index-Cyyrqb-3.js`.
+Rollback page: `C:\pfuma-web\index_before_ble_2026-12-06.html.bak`. Web only; backend not restarted.
+
 **NEXT (continuing now, 2026-12-06; "Monday" was only an estimate):**
-0. Codex reviews the Bluetooth setup (Codex task 5 below), then with Arnold's go-ahead: commit + deploy the Bluetooth setup (web only, no backend change).
+0. ~~Codex review + deploy of the Bluetooth setup~~ done (fbc7eec). Now: Arnold configures the real collar with it.
 1. **Arnold connects a real GA5067** through Admin → Collars, and records the results in
    `DOCUMENTATION/collars/FIELD_TEST.md`.
 2. If it never turns "Connected": the likeliest cause is that the collar won't accept **`:8443`** in
@@ -519,6 +522,23 @@ For all three tables, use labels with status colors (never color alone), consist
 ---
 
 ## Change log (newest first)
+
+### 2026-12-06 (midday), Claude: first REAL collar over Bluetooth + console taught its reply style (uncommitted)
+- **Field result (Arnold, collar BLE name `GN1S067`, modem `MA510_GL LTE Module`, TelOne SIM, APN internet.telone):**
+  Bluetooth works with the Nordic UART service guess and CR+LF. The collar saved all 8 settings and read them back.
+  It does **not** reply OK: it echoes the setting (`+CAT: CFG, URL: …`, `+TIMEZONE: 2`, `+TMODE: GPS, ON, 0`,
+  `+TPERIOD: ON, 30, …`). It mirrors its modem's polling over BLE (`AT+CSQ?` / `+CSQ: 99,99`, `AT+CGMM`).
+  **CSQ 99,99 = no mobile network**, so `+CAT: Send NG` and `AT+CAT=TEST` → `+CAT: Busy`. Not connected yet.
+- Likely cause: the MA510-GL modem is LTE-M/NB-IoT with 2G fallback (to confirm). TelOne is LTE only, so try a
+  NetOne/Econet SIM with data (2G/LTE-M), power-cycle the collar, set the APN, and configure again.
+- **Code:** `BleConsole.jsx`: `replyStatus(text, cmd)` accepts the echo `+<CMD>:` as OK and `Busy` / `Send NG` as a
+  refusal; `isChatter()` hides the modem's background lines (toggle under Advanced); a `+CSQ` signal chip ("No mobile
+  signal" + what to do); `+CAT: Send NG` explained in the log; a clear summary when only the test send failed.
+  `tools/e2e/e2e_ble_console.py` has a real-style fake collar (`window.__realStyle`): 20/20 checks pass, admin +
+  farmer e2e pass, build OK.
+- Arnold asked for an "LTE only" setting (like a phone's). The AT command PDF (§1.9) says the network type can only be
+  queried (`AT+NET` → CAT1-CN / CAT1-EU / CAT-M), not set. Added `AT+NET` as a quick button and a note in the
+  no-signal box. Open question for Agriseen: is there an undocumented command to choose the radio mode or bands?
 
 ### 2026-12-06, Claude: Codex Bluetooth review fixed (uncommitted)
 - **File:** `src/components/Collars/BleConsole.jsx`, `tools/e2e/e2e_ble_console.py`.
