@@ -9,6 +9,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import LifecycleTimeline from './LifecycleTimeline';
 import { BatteryGauge } from '../Collars/Power';
 import Lightbox from '../Lightbox';
+import StolenCard from '../Theft/StolenCard';
 import { API } from '../../config';
 import { Hero, Button, StatusBadge, EmptyState, SearchInput, FilterSelect, FilterBar } from '../ui';
 import { photo, speciesPhoto } from '../../theme/imagery';
@@ -860,6 +861,9 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
           />
         )}
 
+        {currentUser?.role === 'Farmer' && (
+          <StolenCard animal={selectedAnimal} currentUser={currentUser} onChanged={() => onAnimalsChanged && onAnimalsChanged()} />
+        )}
         <TransferCard animal={selectedAnimal} currentUser={currentUser} />
         <MovementPermitCard animal={selectedAnimal} currentUser={currentUser} />
 

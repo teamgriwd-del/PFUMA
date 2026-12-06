@@ -11,6 +11,8 @@ import TradingJournal    from './components/TradingJournal/TradingJournal';
 import SupplierStock     from './components/SupplierStock/SupplierStock';
 import ComplianceCenter  from './components/Compliance/ComplianceCenter';
 import Collars           from './components/Collars/Collars';
+import SharedCollars     from './components/Collars/SharedCollars';
+import StolenAnimals     from './components/Theft/StolenAnimals';
 import AdminDashboard    from './components/Admin/AdminDashboard';
 import Jinda      from './components/IntelAI/PfumaIntelAI';
 import AuthPortal        from './components/IntelAI/AuthPortal';
@@ -3317,6 +3319,7 @@ const NAV_SECTIONS = {
       section: 'Authority',
       items: [
         { tab: 'compliance',  icon: ShieldAlert,     label: 'Follow-Ups',    desc: 'Overdue vaccinations in your province' },
+        { tab: 'sharedCollars', icon: MapPin,        label: 'Shared collars', desc: 'GPS collars farmers share with you' },
         { tab: 'vet',         icon: MessageSquare,   label: 'Messenger',     desc: 'Vets, suppliers, farmers & buyers' },
         { tab: 'marketplace', icon: Store,           label: 'Marketplace',   desc: 'Monitor trade & listings' },
       ]
@@ -3373,6 +3376,7 @@ const NAV_SECTIONS = {
     {
       section: 'Oversight',
       items: [
+        { tab: 'stolen',      icon: ShieldAlert,     label: 'Stolen animals', desc: 'Theft reports & collar tracking' },
         { tab: 'marketplace', icon: Store,           label: 'Marketplace',   desc: 'Monitor livestock trade activity' },
         { tab: 'vet',         icon: MessageSquare,   label: 'Messenger',     desc: 'Vets, suppliers, farmers & buyers' },
       ]
@@ -3465,6 +3469,7 @@ const animalFromApi = (a) => ({
   ownerId: a.owner_id, ownerName: a.owner_name,
   // A farmer's own animals: the GPS collar it wears (battery, paused), or null.
   collar: a.collar || null,
+  theftReport: a.theft_report || null,
 });
 
 // Backend serializes MySQL TIMESTAMPs as RFC 2822 strings — Date parses
@@ -4133,6 +4138,8 @@ function App() {
           {activeTab === 'compliance' && <ErrorBoundary><ComplianceCenter currentUser={currentUser} /></ErrorBoundary>}
           {activeTab === 'cooperative' && <ErrorBoundary><Cooperative currentUser={currentUser} /></ErrorBoundary>}
           {activeTab === 'collars' && role === 'Farmer' && <ErrorBoundary><Collars currentUser={currentUser} animals={animals} /></ErrorBoundary>}
+          {activeTab === 'stolen' && role === 'Police' && <ErrorBoundary><StolenAnimals currentUser={currentUser} /></ErrorBoundary>}
+          {activeTab === 'sharedCollars' && role === 'Veterinarian' && <ErrorBoundary><SharedCollars currentUser={currentUser} /></ErrorBoundary>}
           {activeTab === 'tradingJournal' && <ErrorBoundary><TradingJournal currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
         </div>
 

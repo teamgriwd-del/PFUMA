@@ -1054,9 +1054,45 @@ CREATE TABLE IF NOT EXISTS collar_alert_settings (
   still_hours   INT NOT NULL DEFAULT 3,
   day_start     CHAR(5) NOT NULL DEFAULT '06:00',
   day_end       CHAR(5) NOT NULL DEFAULT '18:00',
+  share_with_vets TINYINT NOT NULL DEFAULT 0,   -- farmer opts in: vets in their province see the collars
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+-- Stock theft (backend/theft.py): police follow a stolen animal's collar until the report closes.
+CREATE TABLE IF NOT EXISTS theft_reports (
+      id              INT AUTO_INCREMENT PRIMARY KEY,
+      animal_id       INT NOT NULL,
+      collar_id       INT NULL,                 -- the collar on it when reported
+      farmer_id       INT NOT NULL,
+      status          VARCHAR(12) NOT NULL DEFAULT 'open',   -- open / recovered / withdrawn
+      last_seen_at    DATETIME NULL,            -- UTC, from the farmer
+      last_seen_place VARCHAR(160),
+      details         TEXT,
+      police_case_no  VARCHAR(40),              -- ZRP CR number, set by police
+      handled_by      INT NULL,                 -- police officer who took it
+      reported_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      reported_utc    DATETIME NULL,            -- UTC, to match collar_positions.fix_time
+      closed_at       TIMESTAMP NULL,
+      closed_utc      DATETIME NULL,
+      closed_by       INT NULL,
+      close_note      VARCHAR(300),
+      KEY idx_theft_animal (animal_id, status),
+      KEY idx_theft_status (status, reported_at),
+      FOREIGN KEY (animal_id) REFERENCES animals(id) ON DELETE CASCADE,
+      FOREIGN KEY (farmer_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+CREATE TABLE IF NOT EXISTS theft_report_log (
+      id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+      report_id  INT NOT NULL,
+      user_id    INT NOT NULL,
+      role       VARCHAR(20),
+      action     VARCHAR(30) NOT NULL,          -- reported / viewed_trail / tracked / case_no / recovered / withdrawn
+      at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      KEY idx_theft_log (report_id, at),
+      FOREIGN KEY (report_id) REFERENCES theft_reports(id) ON DELETE CASCADE
+    );
 
 CREATE TABLE IF NOT EXISTS collar_raw_uplinks (
   id          BIGINT AUTO_INCREMENT PRIMARY KEY,

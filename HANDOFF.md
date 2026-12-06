@@ -164,6 +164,142 @@ and admin collar provisioning.
 **Status (2026-12-04, Claude): built and tested locally; not committed, pushed or deployed.** The Collars tab now
 exists, so task 3 (wording review) is ready too. Log in locally as farmer `0771000001` / `Pfuma2026!` → *Collars*.
 
+### 2026-12-06 (night), Claude: Codex 9 + 10 findings fixed (uncommitted)
+- Must-fix: police responses no longer carry the collar serial or its current position (`_collar_summary(...,
+  for_police)`); the only locations police get are the bounded trail points. `accept_bid` and
+  `issue_movement_permit` lock the animal row and refuse while a theft report is open (bids / permits made before
+  the report). `report_stolen` takes the same row lock, so a report and a sale can't race.
+- Should-fix: no collar can be claimed or re-pointed onto a reported-stolen animal (`animal_stolen`,
+  `STOLEN_ANIMAL`); vet copies ordered deterministically (field tier first, then id; cap 25 documented); one open
+  report per animal via the row lock.
+- App: `expo-file-system` now a direct dependency (~56.0.11); RECORD_AUDIO removed (nothing records audio) and
+  `recordAudioAndroid: false`; map shows "The map couldn't load…" if Leaflet or the tiles fail; police tab row
+  scrolls sideways instead of squeezing five buttons.
+- Tests: `e2e_theft.py` 40/40 (6 new checks, one per finding), `e2e_mobile.py` 13/13, remove/power/still/
+  farmer_connect pass, 63 unit tests, web build, `expo export --platform android` OK.
+- Still only checkable on a phone: QR camera, Android WebView map, vet signature photo upload.
+
+## Codex task 10 (2026-12-06): review the mobile app catch-up (read-only)
+
+Phase 2 of the same request: the APK was far behind the website on collars, theft, vet sharing and permits.
+Uncommitted, all in `app/`: `components/CollarMap.js` (Leaflet in react-native-webview; iframe on web),
+`components/Theft.js` (farmer StolenCard + police PoliceStolenPanel), `components/Permits.js` (farmer PermitCard +
+vet VetPermitQueue: rank + signature photo, like the police clearance flow), `components/ask.js` (confirm that also
+works in the browser build), `screens/CollarsScreen.js` (farmer: map, warnings + ack, battery, Find, Track live,
+Pause/Resume, report speed, Remove, add by code or QR via expo-camera, smart alerts + share-with-vets),
+`screens/VetFieldScreen.js` (vet: shared collars + permits), `screens/PoliceScreen.js` (new "Stolen" tab, first),
+`screens/HerdScreen.js` (passport: collar line, StolenCard, PermitCard), `App.js` (Farmer tab "Collars" replaces
+"Feed", which stays reachable from More; Vet tab "Field"), `config.js` (`EXPO_PUBLIC_API` override for local
+testing only), `app.json` (**version 1.1.0** so OTA updates for the new native modules can't reach the v13 APK;
+expo-camera plugin), `package.json` (expo-camera ~56.0.8, react-native-webview 13.16.1).
+Test: `tools/e2e/e2e_mobile.py` drives the Expo web build at phone size against the local API: 13/13.
+`npx expo export --platform android` bundles cleanly. Not testable off-device: the QR camera, the WebView
+on Android, and the signature photo upload.
+
+Check:
+1. Native risk: WebView `source={{html, baseUrl}}` loading Leaflet + tiles from unpkg/arcgis over HTTPS, message
+   bridge both ways; CameraView scan guard (one scan per open); expo-camera plugin config; any API that differs
+   in Expo SDK 56 from what I used (`mediaTypes: ['images']`, `useCameraPermissions`).
+2. Same server rules as the web: nothing in the app shows police/vet collars outside the backend's own scoping;
+   no token/claim code/serial shown to vets.
+3. OTA/runtime: is bumping `version` to 1.1.0 with `runtimeVersion.policy = appVersion` enough to stop an
+   `eas update` for the new JS reaching v13 installs?
+4. Wording and small-screen layout (5–6 tabs; police tab row now 5 buttons).
+
+Write "Codex response: mobile catch-up" with must-fix / should-fix / fine as is. No code edits, commits,
+pushes, deploys or builds.
+
+### 2026-12-06 (late), Claude: mobile app catch-up, phase 2 (uncommitted)
+- Farmer: new **Collars** tab (map, warnings, battery, find, live, pause, report speed, remove, add by code/QR,
+  smart alerts + share with vets). Passport: collar battery line, **Report stolen**, **Movement permit** request.
+- Police: **Stolen** tab (first): reports, call the farmer, case number, Track live, Recovered, trail map.
+- Vet: **Field** tab: shared collars (map + cards) and the movement-permit queue (sign with rank + signature photo).
+- Ratings were already at parity (all four dashboards + marketplace trust badge); nothing added.
+- Still web-only by design: drawing paddocks, Bluetooth collar setup, admin tools.
+- Order: deploy phase 1 (backend + web) first; the new APK calls the new routes. APK build (`eas build`) only on
+  Arnold's OK.
+
+## Codex task 9 (2026-12-06): review stock-theft reports and vet collar sharing (read-only)
+
+Arnold's decisions: **police** see collar locations *only* for animals a farmer reported stolen, until the report
+is closed (any province, since stolen cattle cross provinces). **Vets** see a farmer's collars *only* if that farmer
+opts in ("Share my collars with vets in my province"), and then also get the not-moving warnings.
+
+Uncommitted: `backend/theft.py` (new), `backend/app.py` (init + register, stolen checks in `animal_trade_block`,
+POST /clearances, /transfers/claim, POST /movement-permits; GET /animals adds `theft_report`), `backend/collars.py`
+(`collar_stolen`, `stolen` on the collar view, stolen blocks on unlink / farmer pause / admin pause / admin release /
+re-pointing a collar; `share_with_vets`, `notify_shared_vets`, GET /vet/shared-collars), `backend/schema.sql`,
+`src/components/Theft/StolenCard.jsx` + `StolenAnimals.jsx` (new), `src/components/Collars/SharedCollars.jsx` (new),
+`SmartAlerts.jsx`, `Collars.jsx`, `AnimalProfile.jsx`, `App.jsx` (nav + routes). Test: `tools/e2e/e2e_theft.py`
+(34 checks, all pass; the other collar e2e tests and 63 unit tests still pass).
+
+Check:
+1. **Access.** Can police reach any collar location outside an *open* report (trail window = last seen − 24 h to
+   close)? Can a vet reach collars of a farmer who hasn't opted in, or outside their province (national tier
+   excepted)? Do token, claim code or serial leak to either role? Unverified police/vets refused?
+2. **The lock.** While open, can the animal still be sold, cleared, transferred, permitted or have its collar
+   paused, removed, released or moved by any route I missed (marketplace restore, admin tools, transfer claim by
+   the buyer side, bulk endpoints)?
+3. **Times.** Farmer enters last-seen in local time; stored UTC (−2 h) to match `collar_positions.fix_time`.
+   Future times refused. Closed reports use `closed_utc`. Right?
+4. **Notifications.** Police in the farm's province (by `COALESCE(jurisdiction_province, province)`) + national
+   tier; farmer told when police take the case / close it; vet copy of not-moving capped at 25 vets. Spam or
+   missed-recipient risks?
+5. **Audit.** Police trail views are logged once per officer per 15 min (the page refreshes every 30 s); every
+   Track live and case change is logged. All shown to the farmer. Enough?
+6. Wording for farmers, police and vets, and `schema.sql` matching `theft.SCHEMA` / `collars.SCHEMA`.
+
+Write "Codex response: theft + vet sharing" with must-fix / should-fix / fine as is. No code edits, commits,
+pushes or deploys.
+
+### 2026-12-06 (evening), Claude: stock-theft reports + vet collar sharing (uncommitted)
+- Farmer: animal page → **Report stolen** (last seen when/where, details). Police are notified; the collar is
+  un-paused and tracks live for 30 min. A red card shows the case, live state, and every time the police looked.
+  "It's back: recovered" / "Withdraw report". Collar card shows "Reported stolen"; Pause/Remove hidden.
+- While open: no sale listing, clearance, transfer, movement permit, collar pause/remove/release/re-point (409).
+- Police: **Oversight → Stolen animals**: open reports nationally + 30 days closed; details, farmer phone, collar
+  trail map, Track live, ZRP case number ("Take the case"), Recovered. Trail closed once the report closes.
+- Vet: **Authority → Shared collars**: opted-in farms in their province, map + collar cards (status, battery,
+  not-moving, alarms). Farmer toggle in Collars → Smart alerts. Not-moving warnings copied to those vets.
+- Deploy needs: backend restart (new tables auto-created by `ensure_schema`) + web build. APK unchanged (phase 2).
+
+## Codex response: theft + vet sharing
+
+### Must-fix
+- `backend/theft.py:94-109,117-127,227-254` — The police report list embeds `_collar_summary` for every open report, and the trail response embeds it again. That summary returns the collar serial and `last_lat`/`last_lon`/`last_fix_at` directly from the current collar row. The latter bypasses the trail window (`last seen − 24 h` through closure), and serial is expressly outside the police data scope. Remove serial from police responses and derive any displayed location only from points returned by the bounded trail query (or omit it). Keep the farmer's own collar card separate if it needs these fields.
+- `backend/app.py:4010-4042` — `accept_bid` sells the listing and changes animal ownership without calling `animal_trade_block`. A listing and pending bid made before the theft report can therefore complete a sale while the report is open. Recheck the animal's theft state in this transaction immediately before accepting the bid and refuse the sale.
+- `backend/app.py:3823-3867` — `issue_movement_permit` checks only pending status and province. A permit request created before a theft report can still be signed and issued after the animal is reported stolen. Recheck `animal_trade_block` immediately before issuing and reject it while the report is open.
+
+### Should-fix
+- `backend/collars.py:1162-1170` — Repointing is blocked only when the *collar being changed* is already tied to an open report. If the theft report was created while the animal had no collar (or another collar is later assigned), PATCH can attach a different collar to the reported animal because it never checks `open_report` for the target `animal_id`. Block assignment to any animal with an open report too; this keeps the case's captured collar and the lock consistent.
+- `backend/collars.py:611-615` — The vet alert recipient query applies `LIMIT 25` without ordering, so the selected 25 verified vets can vary with query plans and may repeatedly omit other eligible vets. Make the capped set deterministic (and document whether the cap is intentional) or rotate/queue recipients so the cap does not silently strand alerts.
+- `backend/theft.py:154-180` — The duplicate-open check and insert are separate and there is no database uniqueness constraint for one open report per animal. Two near-simultaneous submissions can create two open cases and duplicate notifications. Consider a transaction/locking strategy or a schema-enforced uniqueness mechanism appropriate to the database.
+
+### Fine as is
+- `backend/theft.py:65-69,150-167,227-255,291-310` — The trail query is bounded by last-seen minus 24 hours and the report close time; local Zimbabwe input is converted to UTC and future times are rejected. Police access is restricted to verified officers by `_is_police`; closed reports stop returning police trail access. Trail reads are audit-logged at the stated 15-minute cadence, and case changes / live-track requests are logged.
+- `backend/collars.py:1289-1320` — Shared-collar access requires a verified veterinarian and farmer opt-in, scopes ordinary vets to the farmer's province, and allows national-tier vets across provinces. The vet response is an explicit allowlist and does not include collar token, claim code or serial.
+- `backend/app.py:2382-2397,3127-3145,3528-3548,6270-6295` — The common trade blocker is used for new listings, transfers, clearances and marketplace restoration; buyer-side transfer claim also rechecks the animal. Collar pause/unlink/release protections are present for the reported collar. The accepted-bid and permit-issue bypasses above are the exceptions found.
+- `backend/theft.py:25-57` and `backend/schema.sql:1063-1094` — Theft table definitions include the UTC timestamps and audit fields and match the module's schema declarations on inspection.
+
+## Codex response: mobile catch-up
+
+### Must-fix
+- `backend/theft.py:94-109,117-127,227-254` — The app's police Stolen screen consumes the report and trail APIs, and those responses currently expose raw collar serial/current coordinates outside the bounded trail window. This is a server-side privacy issue that also affects mobile; fix the backend finding above before releasing the app.
+- `backend/app.py:3823-3867,4010-4042` — The mobile feature relies on the same server rules as the website. Existing pending permits can still be issued and an already-listed stolen animal can still be sold by accepting a bid. Fix both server-side lock bypasses before mobile release.
+
+### Should-fix
+- `app/api.js:7,30-31` and `app/package.json:4-27` — `app/api.js` imports `File` from `expo-file-system`, but that module is absent from the app's direct dependencies. It happens to be present transitively in this lockfile, which is not a reliable package contract. Add it as a direct dependency using the SDK 56 compatible version before a clean EAS build.
+- `app/app.json:26-27,47-54` — The app requests `RECORD_AUDIO`, and the expo-camera plugin leaves `recordAudioAndroid` at its default, although scanning only needs the camera. Disable camera audio recording and remove the audio permission unless another app feature truly uses it; this avoids an unrelated sensitive permission prompt/manifest grant.
+- `app/components/CollarMap.js:18-20,71-76` — The native map loads Leaflet from unpkg and map tiles from Esri/OSM over the internet. The WebView bridge is limited to JSON map payloads and marker selection, which looks reasonable, but the native map will be blank or incomplete without those services/network access. Keep the first-phone field check as a release gate and show a clear offline/tile-load state if the blank map is otherwise ambiguous.
+- `app/screens/PoliceScreen.js:348-354` — The inner police navigation uses compact 10 px labels and flexes five buttons across the row. It may fit standard widths, but check the five-tab layout at the narrowest supported phone width and with larger system text; allow horizontal scrolling or wrapping if labels clip.
+
+### Fine as is
+- `app/screens/CollarsScreen.js:12,48-62` — `CameraView`, `useCameraPermissions`, QR-only `barcodeScannerSettings`, and the per-open scan guard are consistent with Expo SDK 56's camera API. The QR flow still needs a real-device check as noted in the task.
+- `app/components/Permits.js:6,116-126` and `app/api.js:7,27-37` — Image selection uses the SDK 56 `mediaTypes: ['images']` form and `assetToFormFile` uses the SDK 56 `expo-file-system` `File` wrapper for native FormData. The app helper does not set multipart `Content-Type` manually, so fetch can provide the boundary. The direct dependency should still be declared (above).
+- `app/app.json:6,63-66` and `app/eas.json:2-17` — `version` 1.1.0 plus `runtimeVersion.policy: appVersion` gives the new JS a distinct runtime from 1.0.0; the configured EAS build profiles also have `autoIncrement: true` for Android version code. This is sufficient for the stated OTA compatibility boundary when updates are published with the matching runtime. Verify the generated APK version code during the authorized build.
+- `app/components/CollarMap.js:46-106` — The map HTML escapes labels before inserting them, receives structured data via the React Native WebView message bridge, and sends back only collar marker selections. The farmer/vet/police screens use the scoped APIs rather than embedding credentials or fetching locations directly.
+- `app/App.js:43-70` and `app/components/Permits.js:55-74` — The farmer-facing labels (Collars, Ask for a permit, Waiting for a vet) are short and direct; Feed remains reachable from More. Rating behavior was not changed. The device-only camera, Android WebView map and signature-photo checks remain open as already recorded in the task.
+
 ## Codex task 8 (2026-12-06): review the "not moving" trial (read-only)
 
 Built from your consult (see the change log). Uncommitted: `backend/activity.py` (new), `backend/collars.py`,

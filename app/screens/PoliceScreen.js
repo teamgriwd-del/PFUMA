@@ -10,6 +10,7 @@ import {
 import { COLORS, FONTS, API } from '../config';
 import { authFetch, authJson, assetToFormFile } from '../api';
 import { roleHero } from '../imagery';
+import { PoliceStolenPanel } from '../components/Theft';
 
 const initials = (name) => (name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const resolveImageUrl = (url) => (url && url.startsWith('/uploads/')) ? `${API}${url}` : url;
@@ -189,10 +190,11 @@ export default function PoliceScreen({ currentUser }) {
   const [clearances, setClearances] = useState([]);
   const [transfers, setTransfers] = useState([]);
   const [outbreaks, setOutbreaks] = useState([]);
+  const [stolen, setStolen] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState(null);
-  const [tab, setTab] = useState('verify');
+  const [tab, setTab] = useState('stolen');
   const isNational = currentUser?.officerTier === 'national';
 
   const load = useCallback(async (refresh = false) => {
@@ -203,11 +205,13 @@ export default function PoliceScreen({ currentUser }) {
         authFetch(currentUser, '/verifications?status=pending'),
         authFetch(currentUser, '/clearances?status=pending'),
         authFetch(currentUser, '/transfers'),
+        authFetch(currentUser, '/theft-reports'),
       ];
       // National-tier officers review unverified field reports before they
       // broadcast — everyone else doesn't get this queue at all.
       if (currentUser?.officerTier === 'national') calls.push(authFetch(currentUser, '/outbreaks?verified_status=pending'));
-      const [vRes, cRes, tRes, oRes] = await Promise.all(calls);
+      const [vRes, cRes, tRes, sRes, oRes] = await Promise.all(calls);
+      setStolen(sRes.ok ? await sRes.json() : []);
       if (vRes.ok) setVerifications(await vRes.json());
       if (cRes.ok) setClearances(await cRes.json());
       if (tRes.ok) setTransfers(await tRes.json());
@@ -281,9 +285,10 @@ export default function PoliceScreen({ currentUser }) {
         </View>
       </ImageBackground>
 
-      <View style={styles.tabRow}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, backgroundColor: COLORS.danger }} contentContainerStyle={styles.tabRow}>
         {[
-          { id: 'verify', label: 'Verifications', count: verifications.length },
+          { id: 'stolen', label: 'Stolen', count: (stolen || []).filter(r => r.status === 'open').length },
+          { id: 'verify', label: 'Verify', count: verifications.length },
           { id: 'clear', label: 'Clearances', count: clearances.length },
           { id: 'transfer', label: 'Transfers', count: transfers.length },
           ...(isNational ? [{ id: 'outbreak', label: 'Outbreaks', count: outbreaks.length }] : []),
@@ -292,7 +297,7 @@ export default function PoliceScreen({ currentUser }) {
             <Text style={[styles.tabBtnText, tab === t.id && styles.tabBtnTextActive]}>{t.label}{t.count ? ` (${t.count})` : ''}</Text>
           </TouchableOpacity>
         ))}
-      </View>
+      </ScrollView>
 
       {loading ? (
         <ActivityIndicator color="#fff" style={{ marginTop: 40 }} />
@@ -301,6 +306,7 @@ export default function PoliceScreen({ currentUser }) {
           contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor="#fff" />}
         >
+          {tab === 'stolen' && <PoliceStolenPanel currentUser={currentUser} reports={stolen} onChanged={() => load(true)} />}
           {tab === 'verify' && (
             verifications.length === 0 ? (
               <View style={styles.emptyCard}><CheckCircle size={24} color="#57633E" /><Text style={styles.emptyText}>Queue is clear</Text></View>
@@ -342,7 +348,7 @@ const styles = StyleSheet.create({
   headerTitle:   { color: '#fff', fontSize: 17, fontFamily: FONTS.extrabold },
 
   tabRow:  { flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingBottom: 14, backgroundColor: COLORS.danger },
-  tabBtn:  { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
+  tabBtn:  { minWidth: 72, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
   tabBtnActive: { backgroundColor: '#fff' },
   tabBtnText: { fontSize: 10, fontFamily: FONTS.extrabold, color: '#fff', textTransform: 'uppercase' },
   tabBtnTextActive: { color: COLORS.danger },

@@ -3,7 +3,8 @@
 // LAN as a laptop hotspot. For local-only testing against a Flask dev
 // server instead, temporarily swap this back to your PC's LAN IP
 // (ipconfig → IPv4 Address), e.g. 'http://192.168.1.42:5000'.
-export const API = 'https://38-247-146-172.sslip.io:8443/api';
+// EXPO_PUBLIC_API overrides it for local testing only (e.g. http://127.0.0.1:5000).
+export const API = process.env.EXPO_PUBLIC_API || 'https://38-247-146-172.sslip.io:8443/api';
 
 // RN registers each weight of a custom font as its own distinct font
 // family (no CSS-style weight cascade within one family name) — loaded

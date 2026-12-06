@@ -188,6 +188,7 @@ SCHEMA = [
       still_hours   INT NOT NULL DEFAULT 3,
       day_start     CHAR(5) NOT NULL DEFAULT '06:00',
       day_end       CHAR(5) NOT NULL DEFAULT '18:00',
+      share_with_vets TINYINT NOT NULL DEFAULT 0,  -- vets in the farmer's province see these collars
       updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
     )""",
@@ -221,6 +222,8 @@ def ensure_schema(c):
         ('collars', 'hb_steps_seen', 'ALTER TABLE collars ADD COLUMN hb_steps_seen TINYINT NOT NULL DEFAULT 0'),
         ('collars', 'still_since', 'ALTER TABLE collars ADD COLUMN still_since DATETIME NULL'),
         ('collars', 'still_alerted_at', 'ALTER TABLE collars ADD COLUMN still_alerted_at TIMESTAMP NULL'),
+        ('collar_alert_settings', 'share_with_vets',
+         'ALTER TABLE collar_alert_settings ADD COLUMN share_with_vets TINYINT NOT NULL DEFAULT 0'),
     ]:
         c.execute("""SELECT COUNT(*) AS n FROM information_schema.COLUMNS
                      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME=%s""", (table, column))
@@ -411,6 +414,24 @@ def set_paused(c, collar, pause):
     return new
 
 
+STOLEN_COLLAR = "This animal is reported stolen: its collar stays on and tracking until the report is closed."
+
+
+STOLEN_ANIMAL = ("This animal is reported stolen. A collar can't be put on it until the report is closed, "
+                 "so the police case keeps the collar it started with.")
+
+
+def animal_stolen(c, animal_id):
+    import theft   # theft imports this module
+    return bool(theft.open_report(c, animal_id))
+
+
+def collar_stolen(c, collar_id):
+    """Is this collar on an animal with an open theft report (backend/theft.py)?"""
+    c.execute("SELECT 1 FROM theft_reports WHERE collar_id=%s AND status='open' LIMIT 1", (collar_id,))
+    return c.fetchone() is not None
+
+
 def release_collar(c, collar_id):
     """Unlink a collar from its farmer. The sticker keeps working, so it can be linked again
     (e.g. sold with the animal). Its history stays, no longer shown to the old farmer."""
@@ -584,13 +605,27 @@ def ingest(c, create_notification, collar, frames):
 # ── "Not moving" (trial): see activity.py and HANDOFF "Codex response: smart alerts" ──
 
 def alert_settings(c, owner_id):
-    c.execute("SELECT still_enabled, still_hours, day_start, day_end FROM collar_alert_settings WHERE owner_id=%s", (owner_id,))
+    c.execute("""SELECT still_enabled, still_hours, day_start, day_end, share_with_vets
+                   FROM collar_alert_settings WHERE owner_id=%s""", (owner_id,))
     r = c.fetchone()
-    cfg = dict(activity.DEFAULTS)
+    cfg = dict(activity.DEFAULTS, share_with_vets=False)
     if r:
         cfg.update(still_enabled=bool(r['still_enabled']), still_hours=int(r['still_hours']),
-                   day_start=r['day_start'], day_end=r['day_end'])
+                   day_start=r['day_start'], day_end=r['day_end'], share_with_vets=bool(r['share_with_vets']))
     return cfg
+
+
+def notify_shared_vets(c, create_notification, owner_id, title, message, animal_id=None):
+    """A farmer who shares their collars with vets: tell the verified vets for their province.
+    Capped at 25 on purpose (a province has far fewer active vets); field-tier vets first,
+    then by id, so the same vets always get the farm's warnings rather than a random 25.
+    All of them can still see the farm under Shared collars."""
+    c.execute("""SELECT v.id FROM users v JOIN users f ON f.id=%s
+                  WHERE v.role='Veterinarian' AND v.verification_status='verified'
+                    AND COALESCE(v.jurisdiction_province, v.province) = f.province
+                  ORDER BY (v.officer_tier = 'national'), v.id LIMIT 25""", (owner_id,))
+    for v in c.fetchall():
+        create_notification(c, v['id'], 'collar_shared_alert', title[:150], message[:300], animal_id=animal_id)
 
 
 def record_activity(c, collar, frames):
@@ -667,6 +702,14 @@ def check_still(c, create_notification, collar, name, newest, hb_ok, alarm_byte)
                    f"{name}'s collar counted fewer than {activity.STILL_STEPS_MAX} steps since {since} and it hasn't "
                    f"changed place. Resting can be normal, but {name} may need checking. Check the animal, and that "
                    f"the collar is still on.", pos.get('last_lat'), pos.get('last_lon'))
+            if cfg.get('share_with_vets'):
+                c.execute("SELECT full_name, district FROM users WHERE id=%s", (collar['owner_id'],))
+                f = c.fetchone() or {}
+                notify_shared_vets(c, create_notification, collar['owner_id'],
+                                   f"🐄 {f.get('full_name', 'A farmer')}'s {name} hasn't moved for {h} hours",
+                                   f"Shared with you by the farmer{' in ' + f['district'] if f.get('district') else ''}: "
+                                   f"fewer than {activity.STILL_STEPS_MAX} steps since {since}. See Shared collars.",
+                                   collar.get('animal_id'))
 
 
 def process_body(c, create_notification, collar, body):
@@ -918,11 +961,12 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         v['live_requested'] = bool(col.get('live_minutes')) and col.get('live_until') is None
         v['every_min'] = PRESETS.get(col['preset'], PRESETS['balanced'])['interval']
         v.update(_power_view(col))
+        v['stolen'] = bool(col.get('stolen_open'))
         v['not_moving_since'] = (activity.local(activity.parse_t(col['still_since'])).strftime('%H:%M')
                                  if col.get('still_alerted_at') and col.get('still_since') else None)
         for k in ('token', 'seen_s', 'fix_s', 'live_left_s', 'live_until', 'live_minutes', 'next_rid', 'apn',
                   'demo_step', 'out_streak', 'created_by', 'resume_preset', 'was_paused', 'schedule_waiting',
-                  'still_since', 'still_alerted_at', 'hb_steps_seen'):
+                  'still_since', 'still_alerted_at', 'hb_steps_seen', 'stolen_open'):
             v.pop(k, None)
         return v
 
@@ -967,6 +1011,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
                TIMESTAMPDIFF(SECOND, col.last_seen_at, NOW()) AS seen_s,
                TIMESTAMPDIFF(SECOND, col.last_fix_at, UTC_TIMESTAMP()) AS fix_s,
                TIMESTAMPDIFF(SECOND, NOW(), col.live_until) AS live_left_s,
+               (SELECT COUNT(*) FROM theft_reports t WHERE t.collar_id=col.id AND t.status='open') AS stolen_open,
                """ + WAITING_SQL + """
           FROM collars col
           LEFT JOIN animals a ON a.id = col.animal_id
@@ -1018,6 +1063,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
             a = c.fetchone()
             if not a or a['owner_id'] != g.current_user['id']:
                 db.close(); return jsonify({"error": "Pick one of your own animals"}), 403
+            if animal_stolen(c, animal_id):
+                db.close(); return jsonify({"error": STOLEN_ANIMAL}), 409
         # With exactly one paddock, the collar goes straight into it: one less step.
         c.execute("SELECT id FROM paddocks WHERE owner_id=%s", (g.current_user['id'],))
         pads = c.fetchall()
@@ -1134,12 +1181,16 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         if not col:
             db.close(); return jsonify({"error": "Collar not found"}), 404
         sets, vals = [], []
+        if 'animal_id' in d and d['animal_id'] != col.get('animal_id') and collar_stolen(c, collar_id):
+            db.close(); return jsonify({"error": STOLEN_COLLAR}), 409
         if 'animal_id' in d:
             if d['animal_id']:
                 c.execute("SELECT owner_id FROM animals WHERE id=%s", (d['animal_id'],))
                 a = c.fetchone()
                 if not a or a['owner_id'] != g.current_user['id']:
                     db.close(); return jsonify({"error": "Pick one of your own animals"}), 403
+                if d['animal_id'] != col.get('animal_id') and animal_stolen(c, d['animal_id']):
+                    db.close(); return jsonify({"error": STOLEN_ANIMAL}), 409
             sets.append('animal_id=%s'); vals.append(d['animal_id'] or None)
         if 'paddock_id' in d:
             if d['paddock_id']:
@@ -1189,6 +1240,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         if col['is_demo']:
             c.execute("DELETE FROM collars WHERE id=%s", (collar_id,))
         else:
+            if collar_stolen(c, collar_id):
+                db.close(); return jsonify({"error": STOLEN_COLLAR}), 409
             release_collar(c, collar_id)
         db.commit(); db.close()
         return jsonify({"message": "Collar removed from your farm"})
@@ -1246,6 +1299,41 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         db.commit(); db.close()
         return jsonify({"walked_m": round(walked % loop, 1), "loop_m": round(loop, 1), "frame": frame.hex().upper()})
 
+    VET_FIELDS = ('id', 'display_name', 'animal_name', 'animal_tag', 'animal_species', 'status', 'seen_ago',
+                  'last_lat', 'last_lon', 'battery_pct', 'battery_v', 'battery_level', 'paused', 'switched_off',
+                  'not_moving_since', 'alarms', 'paddock_name')
+
+    @app.route('/vet/shared-collars', methods=['GET'])
+    @require_auth
+    @require_role('Veterinarian')
+    def vet_shared_collars():
+        """Collars of farmers who chose to share them with vets, in this vet's province
+        (national-tier vets: all provinces). Read-only."""
+        me = g.current_user
+        if me.get('verification_status') != 'verified':
+            return jsonify({"error": "Your vet account must be verified first"}), 403
+        db = get_db(); c = db.cursor()
+        sql = """SELECT u.id, u.full_name, u.phone, u.org_name, u.district, u.province
+                   FROM collar_alert_settings s JOIN users u ON u.id = s.owner_id
+                  WHERE s.share_with_vets = 1 AND u.role = 'Farmer'"""
+        params = []
+        if me.get('officer_tier') != 'national':
+            region = me.get('jurisdiction_province') or me.get('province')
+            if not region:
+                db.close(); return jsonify([])
+            sql += " AND u.province = %s"; params.append(region)
+        c.execute(sql + " ORDER BY u.full_name LIMIT 300", params)
+        farms = []
+        for f in c.fetchall():
+            c.execute(COLLAR_SELECT + " WHERE col.owner_id=%s AND NOT col.is_demo ORDER BY col.claimed_at", (f['id'],))
+            cols = [{k: v for k, v in _collar_view(c, col, time.time()).items() if k in VET_FIELDS}
+                    for col in c.fetchall()]
+            if cols:
+                farms.append({'farmer': {k: f[k] for k in ('id', 'full_name', 'phone', 'org_name', 'district', 'province')},
+                              'collars': cols})
+        db.close()
+        return jsonify(farms)
+
     @app.route('/collars/alert-settings', methods=['GET', 'PUT'])
     @require_auth
     @require_role('Farmer')
@@ -1258,6 +1346,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
             cur = alert_settings(c, uid)
             try:
                 on = bool(d.get('still_enabled', cur['still_enabled']))
+                share = bool(d.get('share_with_vets', cur['share_with_vets']))
                 hours = int(d.get('still_hours', cur['still_hours']))
                 start, end = str(d.get('day_start', cur['day_start']))[:5], str(d.get('day_end', cur['day_end']))[:5]
                 a, b = activity.hm_to_min(start), activity.hm_to_min(end)
@@ -1267,11 +1356,12 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
                 db.close(); return jsonify({"error": "Choose 2, 3, 4 or 6 hours"}), 400
             if b - a < hours * 60:
                 db.close(); return jsonify({"error": f"Daytime must be at least {hours} hours long"}), 400
-            c.execute("""INSERT INTO collar_alert_settings (owner_id, still_enabled, still_hours, day_start, day_end)
-                         VALUES (%s,%s,%s,%s,%s)
+            c.execute("""INSERT INTO collar_alert_settings (owner_id, still_enabled, still_hours, day_start, day_end, share_with_vets)
+                         VALUES (%s,%s,%s,%s,%s,%s)
                          ON DUPLICATE KEY UPDATE still_enabled=VALUES(still_enabled), still_hours=VALUES(still_hours),
-                                                 day_start=VALUES(day_start), day_end=VALUES(day_end)""",
-                      (uid, on, hours, f'{a // 60:02d}:{a % 60:02d}', f'{b // 60:02d}:{b % 60:02d}'))
+                                                 day_start=VALUES(day_start), day_end=VALUES(day_end),
+                                                 share_with_vets=VALUES(share_with_vets)""",
+                      (uid, on, hours, f'{a // 60:02d}:{a % 60:02d}', f'{b // 60:02d}:{b % 60:02d}', share))
             # A new choice starts every collar's still spell afresh.
             c.execute("UPDATE collars SET still_since=NULL, still_alerted_at=NULL WHERE owner_id=%s", (uid,))
             db.commit()
@@ -1289,6 +1379,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         col = _owned(c, collar_id)
         if not col:
             db.close(); return jsonify({"error": "Collar not found"}), 404
+        if pause and collar_stolen(c, collar_id):
+            db.close(); return jsonify({"error": STOLEN_COLLAR}), 409
         new = set_paused(c, col, pause)
         db.commit(); db.close()
         return jsonify({"preset": new, "paused": new == PAUSED})
@@ -1613,6 +1705,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         col = c.fetchone()
         if not col:
             db.close(); return jsonify({"error": "Collar not found"}), 404
+        if pause and collar_stolen(c, collar_id):
+            db.close(); return jsonify({"error": STOLEN_COLLAR}), 409
         new = set_paused(c, col, pause)
         db.commit(); db.close()
         return jsonify({"preset": new, "paused": new == PAUSED})
@@ -1627,6 +1721,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         col = c.fetchone()
         if not col:
             db.close(); return jsonify({"error": "Collar not found"}), 404
+        if collar_stolen(c, collar_id):
+            db.close(); return jsonify({"error": STOLEN_COLLAR}), 409
         release_collar(c, collar_id)
         db.commit(); db.close()
         return jsonify({"message": f"{col['serial']} is back in stock. Its sticker code works again."})

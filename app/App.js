@@ -13,7 +13,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import {
   Home, Users, ShoppingCart, Wheat, MessageSquare,
-  User, ClipboardList, Package, Store, Shield, Radio,
+  User, ClipboardList, Package, Store, Shield, Radio, MapPin,
 } from 'lucide-react-native';
 import { COLORS, FONTS } from './config';
 
@@ -34,6 +34,8 @@ import PoliceScreen            from './screens/PoliceScreen';
 import VetComplianceScreen     from './screens/VetComplianceScreen';
 import SupplierStockScreen     from './screens/SupplierStockScreen';
 import TradingJournalScreen    from './screens/TradingJournalScreen';
+import CollarsScreen           from './screens/CollarsScreen';
+import VetFieldScreen          from './screens/VetFieldScreen';
 import JindaFAB    from './components/JindaFAB';
 
 const Tab = createBottomTabNavigator();
@@ -42,14 +44,15 @@ const ROLE_TABS = {
   Farmer: [
     { name: 'Dashboard', icon: Home,          label: 'Home',    screen: DashboardScreen },
     { name: 'Herd',      icon: Users,         label: 'Herd',    screen: HerdScreen },
+    { name: 'Collars',   icon: Radio,         label: 'Collars', screen: CollarsScreen },
     { name: 'Market',    icon: ShoppingCart,  label: 'Market',  screen: MarketplaceScreen },
-    { name: 'Feed',      icon: Wheat,         label: 'Feed',    screen: FeedAnalyzerScreen },
     { name: 'Vet',       icon: MessageSquare, label: 'Chat',      screen: VetMessengerScreen },
     { name: 'Profile',   icon: User,          label: 'More',    screen: ProfileScreen },
   ],
   Veterinarian: [
     { name: 'Dashboard', icon: ClipboardList, label: 'Home',    screen: DashboardScreen },
     { name: 'Herd',      icon: Users,         label: 'Animals', screen: HerdScreen },
+    { name: 'Field',     icon: MapPin,        label: 'Field',   screen: VetFieldScreen },
     { name: 'Market',    icon: ShoppingCart,  label: 'Market',  screen: MarketplaceScreen },
     { name: 'Vet',       icon: MessageSquare, label: 'Chat',      screen: VetMessengerScreen },
     { name: 'Profile',   icon: User,          label: 'More',    screen: ProfileScreen },
@@ -95,6 +98,7 @@ const HIDDEN_TABS = {
     { name: 'Compliance',  screen: ComplianceScreen },
     { name: 'Disease',     screen: DiseaseDetectionScreen },
     { name: 'Cooperative', screen: CooperativeScreen },
+    { name: 'Feed',        screen: FeedAnalyzerScreen },
   ],
   // HealthManagementScreen/DiseaseDetectionScreen are already role-agnostic
   // (they just fetch /animals, which a Vet sees across every farm, not only

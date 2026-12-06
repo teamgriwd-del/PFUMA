@@ -507,6 +507,9 @@ def ensure_schema():
     # GA5067 collars, paddocks and breach alerts (backend/collars.py).
     import collars as _collars
     _collars.ensure_schema(c)
+    # Stock-theft reports: the police's only window onto collar locations (backend/theft.py).
+    import theft as _theft
+    _theft.ensure_schema(c)
 
     db.commit()
     db.close()
@@ -1727,6 +1730,12 @@ def get_animals():
             }
         for a in animals:
             a['collar'] = by_animal.get(a['id'])
+        c.execute("""SELECT id, animal_id, reported_at FROM theft_reports
+                      WHERE farmer_id=%s AND status='open'""", (requester['id'],))
+        stolen = {r['animal_id']: {'id': r['id'], 'reported_at': r['reported_at'].strftime('%Y-%m-%d %H:%M:%S')}
+                  for r in c.fetchall()}
+        for a in animals:
+            a['theft_report'] = stolen.get(a['id'])
     db.close()
     return jsonify(animals)
 
@@ -2376,7 +2385,11 @@ def animal_trade_block(c, animal_id):
     Called by the listing and clearance paths — a locked animal must not
     reach the marketplace, but a vet's conditional clearance overrides the
     lock so a farmer who needs the cash can still sell.
+    A stolen animal is blocked outright (no override).
     """
+    import theft as _theft
+    if _theft.open_report(c, animal_id):
+        return _theft.STOLEN_BLOCK
     c.execute("""
         SELECT vaccine_name, due_date FROM compliance_cases
          WHERE animal_id = %s AND stage = 'penalty'
@@ -3203,6 +3216,9 @@ def claim_animal_transfer():
         return jsonify({"error": "This transfer code has expired — ask the seller for a new one"}), 410
     if transfer['from_owner_id'] == g.current_user['id']:
         db.close(); return jsonify({"error": "You can't claim your own animal"}), 400
+    import theft as _theft
+    if _theft.open_report(c, transfer['animal_id']):
+        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
 
     c.execute("UPDATE animals SET owner_id=%s WHERE id=%s", (g.current_user['id'], transfer['animal_id']))
     c.execute("UPDATE animal_transfers SET status='claimed', claimed_by=%s, claimed_at=NOW() WHERE id=%s",
@@ -3458,6 +3474,9 @@ def create_clearance():
     animal = c.fetchone()
     if not animal or animal['owner_id'] != g.current_user['id']:
         db.close(); return jsonify({"error": "You can only request clearance for your own animals"}), 403
+    import theft as _theft
+    if _theft.open_report(c, d['animal_id']):
+        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
     try:
         att = _leader_attestation(d)
         form392 = _form392_fields(d)
@@ -3714,6 +3733,9 @@ def request_movement_permit():
     animal = c.fetchone()
     if not animal or animal['owner_id'] != g.current_user['id']:
         db.close(); return jsonify({"error": "You can only request a movement permit for your own animals"}), 403
+    import theft as _theft
+    if _theft.open_report(c, d.get('animal_id')):
+        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
     if not (d.get('from_district') or '').strip() or not (d.get('to_district') or '').strip():
         db.close(); return jsonify({"error": "from_district and to_district are required"}), 400
     try:
@@ -3822,6 +3844,11 @@ def issue_movement_permit(permit_id):
         db.close(); return jsonify({"error": "This request has already been resolved"}), 409
     if row['owner_province'] != g.current_user.get('province'):
         db.close(); return jsonify({"error": "This permit is outside your province"}), 403
+    import theft as _theft
+    c.execute("SELECT id FROM animals WHERE id=%s FOR UPDATE", (row['animal_id'],))
+    if _theft.open_report(c, row['animal_id']):
+        # Asked for before the theft report; it can't be signed while the report is open.
+        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
 
     try:
         rel_path = save_photo(signature, 'signatures', permit_id, suffix='vet-permit')
@@ -4000,6 +4027,13 @@ def accept_bid(listing_id, bid_id):
         db.close(); return jsonify({"error": "Only the listing owner can accept a bid"}), 403
     if listing['status'] == 'sold':
         db.close(); return jsonify({"error": "This listing is already sold"}), 409
+    if listing['animal_id']:
+        # A bid placed before the animal was reported stolen must not complete the sale.
+        # The row lock pairs with the one in theft.report_stolen.
+        import theft as _theft
+        c.execute("SELECT id FROM animals WHERE id=%s FOR UPDATE", (listing['animal_id'],))
+        if _theft.open_report(c, listing['animal_id']):
+            db.close(); return jsonify({"error": _theft.STOLEN_BLOCK, "trade_locked": True}), 409
 
     c.execute("SELECT id, amount, status, bidder_id FROM bids WHERE id=%s AND listing_id=%s", (bid_id, listing_id))
     bid = c.fetchone()
@@ -6753,6 +6787,8 @@ def admin_market_rates_update(species):
 # Routes live in collars.py (protocol in ga5067.py, boundary rules in geofence.py).
 import collars as _collars_routes
 _collars_routes.register(app, get_db, require_auth, require_role, require_admin, limiter, create_notification)
+import theft as _theft_routes
+_theft_routes.register(app, get_db, require_auth, require_role, create_notification)
 
 
 if __name__ == '__main__':

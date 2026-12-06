@@ -635,6 +635,10 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
           </div>
         </div>
       </button>
+      {c.stolen && (
+        <p className="text-xs font-semibold text-red-900 bg-red-50 border border-red-300 rounded-lg px-3 py-2 mt-2" data-testid="collar-stolen">
+          Reported stolen: the police can follow this collar. It can't be paused or removed until the report is closed (on the animal's page).</p>
+      )}
       {c.not_moving_since && (
         <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2" data-testid="not-moving">
           Hasn't moved since {c.not_moving_since}. Check the animal, and that the collar is still on.</p>
@@ -661,11 +665,11 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
         ) : (
           <>
             {!c.paused && <Button size="sm" variant="secondary" icon={Crosshair} onClick={onLocate} disabled={busy}>Find it now</Button>}
-            <PauseButton c={c} busy={busy} onToggle={onPause} />
+            {!(c.stolen && !c.paused) && <PauseButton c={c} busy={busy} onToggle={onPause} />}
           </>
         )}
         <Button size="sm" variant="ghost" icon={Settings2} onClick={onSettings}>Settings</Button>
-        {onRemove && <Button size="sm" variant="ghost" icon={Trash2} onClick={onRemove} disabled={busy}>Remove</Button>}
+        {onRemove && !c.stolen && <Button size="sm" variant="ghost" icon={Trash2} onClick={onRemove} disabled={busy}>Remove</Button>}
       </div>
     </div>
   );

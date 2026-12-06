@@ -11,6 +11,8 @@ import { Search, Beef, X, Camera, Check, ShieldCheck, Tag, Printer, Download } f
 import { API, COLORS, FONTS } from '../config';
 import { authFetch, authJson, assetToFormFile } from '../api';
 import PhotoLightbox from '../components/PhotoLightbox';
+import { StolenCard } from '../components/Theft';
+import { PermitCard } from '../components/Permits';
 
 const SPECIES = ['Cattle','Goat'];
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -553,6 +555,18 @@ export default function HerdScreen({ currentUser }) {
                 <Text style={styles.passportValue}>USD ${calculateValue(passportAnimal, healthEvents)}</Text>
                 <Text style={styles.passportValueSub}>Based on weight, species, and health records</Text>
               </View>
+
+              {passportAnimal.collar && (
+                <Text style={styles.passportValueSub}>GPS collar {passportAnimal.collar.serial}
+                  {passportAnimal.collar.battery_pct != null ? ` · battery ${passportAnimal.collar.battery_pct}%` : ''}
+                  {passportAnimal.collar.seen_ago ? ` · heard ${passportAnimal.collar.seen_ago}` : ''}</Text>
+              )}
+              {currentUser?.role === 'Farmer' && (
+                <View style={{ marginBottom: 16 }}>
+                  <StolenCard animal={passportAnimal} currentUser={currentUser} onChanged={() => load(true)} />
+                  <PermitCard animal={passportAnimal} currentUser={currentUser} />
+                </View>
+              )}
 
               <Text style={styles.passportSectionTitle}>Identity Details</Text>
               <View style={styles.passportGrid}>
