@@ -29,6 +29,7 @@ from flask import g, jsonify, request, Response
 
 import pymysql
 
+import activity
 import ga5067
 import geofence as gf
 
@@ -118,6 +119,9 @@ SCHEMA = [
       next_rid      INT NOT NULL DEFAULT 1,       -- next downlink request id (1-250)
       apn           VARCHAR(60),                  -- the SIM's APN, for the setup sheet
       resume_preset VARCHAR(12) NULL,             -- while paused: the setting to go back to
+      hb_steps_seen TINYINT NOT NULL DEFAULT 0,   -- a heartbeat (0x03) has carried steps > 0: its step field is real
+      still_since   DATETIME NULL,                -- UTC: start of the window the 'not moving' alert fired for
+      still_alerted_at TIMESTAMP NULL,            -- 'not moving' alert sent for this still spell
       created_by    INT NULL,
       created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       claimed_at    TIMESTAMP NULL,
@@ -169,6 +173,24 @@ SCHEMA = [
     )""",
     # Every request that reaches a collar URL, kept raw. This is how we learn
     # what a real GA5067 actually sends (body format, headers, IMEI).
+    """CREATE TABLE IF NOT EXISTS collar_activity (
+      collar_id   INT NOT NULL,
+      fix_time    DATETIME NOT NULL,            -- UTC, the collar's report time
+      kind        VARCHAR(10) NOT NULL,         -- position / heartbeat
+      steps       INT NOT NULL,                 -- the collar's accumulated step count
+      received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (collar_id, fix_time, kind),  -- a resent frame is stored once
+      FOREIGN KEY (collar_id) REFERENCES collars(id) ON DELETE CASCADE
+    )""",
+    """CREATE TABLE IF NOT EXISTS collar_alert_settings (
+      owner_id      INT PRIMARY KEY,
+      still_enabled TINYINT NOT NULL DEFAULT 0,
+      still_hours   INT NOT NULL DEFAULT 3,
+      day_start     CHAR(5) NOT NULL DEFAULT '06:00',
+      day_end       CHAR(5) NOT NULL DEFAULT '18:00',
+      updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    )""",
     """CREATE TABLE IF NOT EXISTS collar_raw_uplinks (
       id          BIGINT AUTO_INCREMENT PRIMARY KEY,
       token       VARCHAR(64),
@@ -196,6 +218,9 @@ def ensure_schema(c):
         ('collars', 'apn', 'ALTER TABLE collars ADD COLUMN apn VARCHAR(60)'),
         ('collars', 'setup_started_at', 'ALTER TABLE collars ADD COLUMN setup_started_at TIMESTAMP NULL'),
         ('collars', 'resume_preset', 'ALTER TABLE collars ADD COLUMN resume_preset VARCHAR(12) NULL'),
+        ('collars', 'hb_steps_seen', 'ALTER TABLE collars ADD COLUMN hb_steps_seen TINYINT NOT NULL DEFAULT 0'),
+        ('collars', 'still_since', 'ALTER TABLE collars ADD COLUMN still_since DATETIME NULL'),
+        ('collars', 'still_alerted_at', 'ALTER TABLE collars ADD COLUMN still_alerted_at TIMESTAMP NULL'),
     ]:
         c.execute("""SELECT COUNT(*) AS n FROM information_schema.COLUMNS
                      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME=%s""", (table, column))
@@ -379,7 +404,8 @@ def set_paused(c, collar, pause):
             return collar['preset']
         new = collar.get('resume_preset') or ('demo' if collar.get('is_demo') else 'balanced')
         # Fence state starts fresh: the animal may have moved a lot while paused.
-        c.execute("UPDATE collars SET preset=%s, resume_preset=NULL, zone_state=NULL, out_streak=0 WHERE id=%s", (new, cid))
+        c.execute("""UPDATE collars SET preset=%s, resume_preset=NULL, zone_state=NULL, out_streak=0,
+                       still_since=NULL, still_alerted_at=NULL WHERE id=%s""", (new, cid))
     if not collar.get('is_demo'):
         queue_preset(c, cid, new)
     return new
@@ -389,7 +415,8 @@ def release_collar(c, collar_id):
     """Unlink a collar from its farmer. The sticker keeps working, so it can be linked again
     (e.g. sold with the animal). Its history stays, no longer shown to the old farmer."""
     c.execute("""UPDATE collars SET owner_id=NULL, animal_id=NULL, paddock_id=NULL, claimed_at=NULL,
-                   zone_state=NULL, out_streak=0, live_until=NULL WHERE id=%s""", (collar_id,))
+                   zone_state=NULL, out_streak=0, live_until=NULL,
+                   still_since=NULL, still_alerted_at=NULL WHERE id=%s""", (collar_id,))
     c.execute("UPDATE collar_events SET owner_id=NULL WHERE collar_id=%s", (collar_id,))
 
 
@@ -549,6 +576,97 @@ def ingest(c, create_notification, collar, frames):
     sets = ', '.join(f'{k}=%s' for k in updates)
     c.execute(f"UPDATE collars SET last_seen_at=NOW(){', ' + sets if sets else ''} WHERE id=%s",
               (*updates.values(), collar['id']))
+
+    newest, hb_ok = record_activity(c, collar, frames)
+    check_still(c, create_notification, collar, name, newest, hb_ok, prev_alarm)
+
+
+# ── "Not moving" (trial): see activity.py and HANDOFF "Codex response: smart alerts" ──
+
+def alert_settings(c, owner_id):
+    c.execute("SELECT still_enabled, still_hours, day_start, day_end FROM collar_alert_settings WHERE owner_id=%s", (owner_id,))
+    r = c.fetchone()
+    cfg = dict(activity.DEFAULTS)
+    if r:
+        cfg.update(still_enabled=bool(r['still_enabled']), still_hours=int(r['still_hours']),
+                   day_start=r['day_start'], day_end=r['day_end'])
+    return cfg
+
+
+def record_activity(c, collar, frames):
+    """Keep every step reading (position and heartbeat), once each. Returns the
+    newest report time in these frames and whether heartbeat steps are trusted."""
+    hb_ok = bool(collar.get('hb_steps_seen'))
+    newest = None
+    for f in frames:
+        if f['kind'] not in ('position', 'heartbeat') or f.get('steps') is None:
+            continue
+        if f['kind'] == 'heartbeat' and f['steps'] > 0 and not hb_ok:
+            hb_ok = True     # the PDF calls this field "reserved"; this collar proves otherwise
+            c.execute("UPDATE collars SET hb_steps_seen=1 WHERE id=%s", (collar['id'],))
+        c.execute("INSERT IGNORE INTO collar_activity (collar_id, fix_time, kind, steps) VALUES (%s,%s,%s,%s)",
+                  (collar['id'], f['fix_time'], f['kind'], f['steps']))
+        t = activity.parse_t(f['fix_time'])
+        newest = t if newest is None or t > newest else newest
+    if newest is not None and random.random() < 0.05:     # retention: now and then is enough
+        c.execute("DELETE FROM collar_activity WHERE collar_id=%s AND fix_time < %s",
+                  (collar['id'], newest - datetime.timedelta(days=30)))
+    return newest, hb_ok
+
+
+def assess_collar(c, collar, end, hours, hb_ok):
+    """activity.assess() over this collar's stored readings, for the window ending at `end`."""
+    interval = PRESETS.get(collar.get('preset'), PRESETS['balanced'])['interval']
+    lo = end - datetime.timedelta(minutes=hours * 60 + 2 * interval)
+    kinds = ('position', 'heartbeat') if hb_ok else ('position',)
+    c.execute(f"""SELECT fix_time, steps FROM collar_activity WHERE collar_id=%s AND fix_time >= %s AND fix_time <= %s
+                   AND kind IN ({','.join(['%s'] * len(kinds))})""", (collar['id'], lo, end, *kinds))
+    samples = [{'t': activity.parse_t(r['fix_time']), 'steps': r['steps']} for r in c.fetchall()]
+    c.execute("SELECT fix_time, lat, lon FROM collar_positions WHERE collar_id=%s AND fix_time >= %s AND fix_time <= %s",
+              (collar['id'], lo, end))
+    fixes = [{'t': activity.parse_t(r['fix_time']), 'lat': float(r['lat']), 'lon': float(r['lon'])} for r in c.fetchall()]
+    return activity.assess(samples, fixes, end, hours * 60, interval)
+
+
+def check_still(c, create_notification, collar, name, newest, hb_ok, alarm_byte):
+    """On each fresh report: alert once per still spell, clear silently on movement."""
+    if newest is None or collar.get('is_demo') or not collar.get('owner_id'):
+        return
+    cfg = alert_settings(c, collar['owner_id'])
+    if not cfg['still_enabled'] or collar.get('preset') == PAUSED:
+        return
+    alarms = ga5067.decode_alarm(alarm_byte or 0)
+    if 'removed' in alarms or 'powered_off' in alarms:
+        return
+    interval = PRESETS.get(collar.get('preset'), PRESETS['balanced'])['interval']
+    utc_now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    if utc_now - newest > datetime.timedelta(minutes=max(2 * interval, 15)):
+        return                       # a backfilled old report: history only
+    if newest - utc_now > activity.CLOCK_SKEW:
+        return                       # the collar's clock is ahead: kept for diagnosis, never alerted on
+    # Future-dated rows (a wrong clock) mustn't block the real, current ones.
+    c.execute("SELECT MAX(fix_time) AS m FROM collar_activity WHERE collar_id=%s AND fix_time <= %s",
+              (collar['id'], utc_now + activity.CLOCK_SKEW))
+    m = c.fetchone()['m']
+    if m is not None and activity.parse_t(m) > newest:
+        return                       # out of order: a newer report is already in
+    r = assess_collar(c, collar, newest, cfg['still_hours'], hb_ok)
+    if r['state'] == 'moving':
+        c.execute("UPDATE collars SET still_since=NULL, still_alerted_at=NULL WHERE id=%s AND still_alerted_at IS NOT NULL",
+                  (collar['id'],))
+    elif r['state'] == 'still' and activity.in_daytime(r['since'], newest, cfg['day_start'], cfg['day_end']):
+        # The UPDATE is the guard: two reports at once can't both fire.
+        c.execute("UPDATE collars SET still_since=%s, still_alerted_at=NOW() WHERE id=%s AND still_alerted_at IS NULL",
+                  (r['since'], collar['id']))
+        if c.rowcount:
+            h = cfg['still_hours']
+            since = activity.local(r['since']).strftime('%H:%M')
+            c.execute("SELECT last_lat, last_lon FROM collars WHERE id=%s", (collar['id'],))
+            pos = c.fetchone() or {}
+            _event(c, create_notification, collar, 'not_moving', f"🐄 {name} hasn't moved for {h} hours",
+                   f"{name}'s collar counted fewer than {activity.STILL_STEPS_MAX} steps since {since} and it hasn't "
+                   f"changed place. Resting can be normal, but {name} may need checking. Check the animal, and that "
+                   f"the collar is still on.", pos.get('last_lat'), pos.get('last_lon'))
 
 
 def process_body(c, create_notification, collar, body):
@@ -800,8 +918,11 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         v['live_requested'] = bool(col.get('live_minutes')) and col.get('live_until') is None
         v['every_min'] = PRESETS.get(col['preset'], PRESETS['balanced'])['interval']
         v.update(_power_view(col))
+        v['not_moving_since'] = (activity.local(activity.parse_t(col['still_since'])).strftime('%H:%M')
+                                 if col.get('still_alerted_at') and col.get('still_since') else None)
         for k in ('token', 'seen_s', 'fix_s', 'live_left_s', 'live_until', 'live_minutes', 'next_rid', 'apn',
-                  'demo_step', 'out_streak', 'created_by', 'resume_preset', 'was_paused', 'schedule_waiting'):
+                  'demo_step', 'out_streak', 'created_by', 'resume_preset', 'was_paused', 'schedule_waiting',
+                  'still_since', 'still_alerted_at', 'hb_steps_seen'):
             v.pop(k, None)
         return v
 
@@ -1124,6 +1245,39 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         process_body(c, create_notification, col, frame)  # the same path a real collar's bytes take
         db.commit(); db.close()
         return jsonify({"walked_m": round(walked % loop, 1), "loop_m": round(loop, 1), "frame": frame.hex().upper()})
+
+    @app.route('/collars/alert-settings', methods=['GET', 'PUT'])
+    @require_auth
+    @require_role('Farmer')
+    def collar_alert_settings():
+        """The farmer's smart-alert choices (the 'not moving' trial, off by default)."""
+        uid = g.current_user['id']
+        db = get_db(); c = db.cursor()
+        if request.method == 'PUT':
+            d = request.json or {}
+            cur = alert_settings(c, uid)
+            try:
+                on = bool(d.get('still_enabled', cur['still_enabled']))
+                hours = int(d.get('still_hours', cur['still_hours']))
+                start, end = str(d.get('day_start', cur['day_start']))[:5], str(d.get('day_end', cur['day_end']))[:5]
+                a, b = activity.hm_to_min(start), activity.hm_to_min(end)
+            except (TypeError, ValueError):
+                db.close(); return jsonify({"error": "Use times like 06:00 and 18:00"}), 400
+            if hours not in activity.HOURS_CHOICES:
+                db.close(); return jsonify({"error": "Choose 2, 3, 4 or 6 hours"}), 400
+            if b - a < hours * 60:
+                db.close(); return jsonify({"error": f"Daytime must be at least {hours} hours long"}), 400
+            c.execute("""INSERT INTO collar_alert_settings (owner_id, still_enabled, still_hours, day_start, day_end)
+                         VALUES (%s,%s,%s,%s,%s)
+                         ON DUPLICATE KEY UPDATE still_enabled=VALUES(still_enabled), still_hours=VALUES(still_hours),
+                                                 day_start=VALUES(day_start), day_end=VALUES(day_end)""",
+                      (uid, on, hours, f'{a // 60:02d}:{a % 60:02d}', f'{b // 60:02d}:{b % 60:02d}'))
+            # A new choice starts every collar's still spell afresh.
+            c.execute("UPDATE collars SET still_since=NULL, still_alerted_at=NULL WHERE owner_id=%s", (uid,))
+            db.commit()
+        cfg = alert_settings(c, uid)
+        db.close()
+        return jsonify({**cfg, 'hours_choices': list(activity.HOURS_CHOICES), 'steps_max': activity.STILL_STEPS_MAX})
 
     @app.route('/collars/<int:collar_id>/pause', methods=['POST'])
     @require_auth
@@ -1508,6 +1662,39 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
             queue_restart(c, collar_id)
         db.commit(); db.close()
         return jsonify({"message": "The collar will restart when it next checks in."})
+
+    @app.route('/admin/collars/<int:collar_id>/activity', methods=['GET'])
+    @require_auth
+    @require_admin
+    def admin_collar_activity(collar_id):
+        """Every step reading, oldest first, with the steps between readings: the field
+        evidence for whether the collar's step count can be trusted (HANDOFF, smart alerts)."""
+        db = get_db(); c = db.cursor()
+        c.execute("SELECT id, serial, preset, hb_steps_seen, is_demo FROM collars WHERE id=%s", (collar_id,))
+        col = c.fetchone()
+        if not col:
+            db.close(); return jsonify({"error": "Collar not found"}), 404
+        c.execute("""SELECT fix_time, kind, steps, received_at FROM collar_activity WHERE collar_id=%s
+                     ORDER BY fix_time DESC, kind LIMIT 500""", (collar_id,))
+        rows = list(reversed(c.fetchall()))
+        prev = {}
+        out = []
+        for r in rows:
+            t = activity.parse_t(r['fix_time'])
+            p = prev.get('any')
+            d = activity.step_delta(p, {'t': t, 'steps': r['steps']}) if p else None
+            out.append({'utc': t.strftime('%Y-%m-%d %H:%M:%S'), 'local': activity.local(t).strftime('%Y-%m-%d %H:%M'),
+                        'kind': r['kind'], 'steps': r['steps'], 'delta': d,
+                        'received': _clean(r['received_at'])})
+            prev['any'] = {'t': t, 'steps': r['steps']}
+        now3 = None
+        if rows:
+            end = activity.parse_t(rows[-1]['fix_time'])
+            now3 = assess_collar(c, col, end, 3, bool(col['hb_steps_seen']))
+            now3 = {k: (activity.local(v).strftime('%H:%M') if isinstance(v, datetime.datetime) else v) for k, v in now3.items()}
+        db.close()
+        return jsonify({'serial': col['serial'], 'heartbeat_steps_seen': bool(col['hb_steps_seen']),
+                        'readings': out, 'last_3h': now3})
 
     @app.route('/admin/collar-uplinks', methods=['GET'])
     @require_auth

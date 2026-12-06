@@ -70,6 +70,23 @@ repeated. If a different alert appears, record which, because the PDF contradict
 Put the collar on **Balanced (30 min)** and record the battery % daily for 2 weeks.
 The PDF says about 1 year at 30 minutes.
 
+## 8. Step count (before the "not moving" trial is trusted)
+The "not moving" alert (Collars → Smart alerts, a trial, off by default) uses the collar's step count. The payload
+PDF calls the step field in reports without GPS "reserved", so first prove what the collar really sends.
+Record everything in **Admin → Collars → Steps** (download the CSV) and **What it sent**.
+
+1. Over Bluetooth, send `AT+TIMEZONE` (expect 2), `AT+SRTIME` (the daily step reset, expect 00:00), `AT+SMASK`
+   (expect 120), `AT+TPERIOD` and `AT+TMODE`. Write down the replies.
+2. Send `AT+TSENSOR=SENSOR,ON`. The first number in `+SENSOR:` is the step count right now.
+3. **Still:** leave the collar fitted on a still object (or a resting animal) for 1 hour. The step count should
+   barely change, between `AT+TSENSOR=SENSOR,ON` readings and in the Steps log.
+4. **Walk:** count about 80 steps, read the steps again, then about 200 more (past the 120 threshold, so a GPS
+   fix should follow). Do the steps go up by roughly that much?
+5. **Reports without GPS:** in the Steps log, do "No GPS (heartbeat)" rows show a real, growing count, or always 0?
+   The badge at the top says which. If always 0, the alert relies on reports with GPS only.
+6. **Reset:** look at the readings either side of the reset time (`AT+SRTIME`): the count should drop to near 0.
+7. Only after 3-6 look right, turn the trial on for one farm and note every warning: was the animal really still?
+
 ## Results
 | Step | Date | Pass/Fail | Notes (delay, error in metres, odd behaviour) |
 |---|---|---|---|
@@ -81,3 +98,4 @@ The PDF says about 1 year at 30 minutes.
 | 5 Accuracy | | | |
 | 6 Alarms | | | |
 | 7 Battery | | | |
+| 8 Step count | | | |

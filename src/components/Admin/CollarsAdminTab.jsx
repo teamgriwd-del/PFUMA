@@ -46,6 +46,62 @@ const RawLog = ({ collar, headers, onClose }) => {
   );
 };
 
+// Every step reading the collar sent: the field evidence for the "not moving"
+// trial. Shows whether heartbeats carry real steps, the steps between readings,
+// and what the 3-hour check concludes now. CSV for the field-test notes.
+const StepLog = ({ collar, headers, onClose }) => {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    fetch(`${API}/admin/collars/${collar.id}/activity`, { headers }).then(r => r.json()).then(setD).catch(() => setD({ readings: [] }));
+  }, [collar, headers]);
+  const csv = () => {
+    const lines = ['local_time,utc,kind,steps,steps_since_previous,received']
+      .concat(d.readings.map(r => [r.local, r.utc, r.kind, r.steps, r.delta ?? '', r.received ?? ''].join(',')));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join(String.fromCharCode(10))], { type: 'text/csv' }));
+    a.download = `${collar.serial}_steps.csv`; a.click();
+  };
+  const v = d?.last_3h;
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={onClose}>
+      <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6" onMouseDown={e => e.stopPropagation()} role="dialog" aria-label="Step readings">
+        <h3 className="text-lg font-bold text-gray-900">Steps from {collar.serial}</h3>
+        <p className="text-xs text-gray-600 mt-1">Every step count the collar reported, oldest first (Zimbabwe time). Use it to check that
+          the count goes up when the animal walks, stays put when it rests, and resets at midnight.</p>
+        {!d ? <p className="mt-4 text-sm text-gray-500">Loading…</p> : (
+          <>
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              <Badge tone={d.heartbeat_steps_seen ? 'green' : 'amber'}>
+                {d.heartbeat_steps_seen ? 'Reports without GPS carry real steps' : 'Reports without GPS: no steps seen yet (not used)'}</Badge>
+              {v && <Badge tone={v.state === 'still' ? 'amber' : v.state === 'moving' ? 'green' : 'gray'}
+                title={v.why}>Last 3 hours: {v.state === 'still' ? 'not moving' : v.state === 'moving' ? 'moving' : `can't tell (${v.why})`}</Badge>}
+            </div>
+            {d.readings.length === 0 ? <p className="mt-4 text-sm text-gray-500">No step readings yet.</p> : (
+              <table className="mt-3 w-full text-xs tabular-nums">
+                <thead><tr className="text-left text-gray-500"><th className="py-1">Time</th><th>Report</th><th className="text-right">Steps</th><th className="text-right">Since previous</th></tr></thead>
+                <tbody>
+                  {d.readings.map(r => (
+                    <tr key={r.utc + r.kind} className="border-t border-gray-100">
+                      <td className="py-1">{r.local}</td>
+                      <td>{r.kind === 'position' ? 'With GPS' : 'No GPS (heartbeat)'}</td>
+                      <td className="text-right">{r.steps}</td>
+                      <td className="text-right">{r.delta == null ? '–' : `+${r.delta}`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+        <div className="flex justify-end gap-2 mt-4">
+          {d?.readings?.length > 0 && <ActionButton onClick={csv}>Download CSV</ActionButton>}
+          <ActionButton onClick={onClose}>Close</ActionButton>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export default function CollarsAdminTab({ currentUser }) {
   const headers = useMemo(() => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${currentUser.token}` }), [currentUser.token]);
   const [data, setData] = useState({ collars: [], unknown_token_requests: 0 });
@@ -55,6 +111,7 @@ export default function CollarsAdminTab({ currentUser }) {
   const [apn, setApn] = useState('');
   const [sheet, setSheet] = useState(null);
   const [raw, setRaw] = useState(undefined); // undefined = closed, null = unknown tokens
+  const [stepsOf, setStepsOf] = useState(null);
   const [msg, setMsg] = useState('');
   const [ble, setBle] = useState(false);
 
@@ -138,6 +195,7 @@ Its positions, messages and settings are deleted too, `
     <div className="flex justify-end gap-1.5 flex-wrap">
       <ActionButton onClick={() => openSheet(c)}>{c.last_seen_at ? 'Setup sheet' : 'Connect it'}</ActionButton>
       <ActionButton onClick={() => setRaw(c)}>What it sent ({c.raw_count})</ActionButton>
+      {c.last_seen_at && <ActionButton onClick={() => setStepsOf(c)}>Steps</ActionButton>}
       {c.last_seen_at && !c.is_demo && (c.paused
         ? <ActionButton onClick={() => power(c, false)}>Resume</ActionButton>
         : <ActionButton onClick={() => { if (window.confirm(PAUSE_CONFIRM)) power(c, true); }}>Pause</ActionButton>)}
@@ -215,6 +273,7 @@ Its positions, messages and settings are deleted too, `
         </div>
       )}
       {raw !== undefined && <RawLog collar={raw} headers={headers} onClose={() => setRaw(undefined)} />}
+      {stepsOf && <StepLog collar={stepsOf} headers={headers} onClose={() => setStepsOf(null)} />}
     </div>
   );
 }

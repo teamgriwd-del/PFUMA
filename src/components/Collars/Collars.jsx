@@ -9,6 +9,7 @@ import CollarMap, { STATUS_COLOR } from './CollarMap';
 import LiveBoard from './LiveBoard';
 import SetupGuide from './SetupGuide';
 import { BatteryGauge, PowerNote, PauseButton } from './Power';
+import SmartAlerts from './SmartAlerts';
 
 // ── words ──────────────────────────────────────────────────────────────
 
@@ -41,6 +42,7 @@ const EVENT_STYLE = {
   removed: 'border-red-300 bg-red-50',
   sos: 'border-red-300 bg-red-50',
   returned: 'border-green-200 bg-green-50',
+  not_moving: 'border-amber-300 bg-amber-50',
 };
 
 const areaHa = (pts) => {
@@ -401,6 +403,7 @@ It stops showing on your map and you won't get its warnings. `
               onPause={(pause) => pauseCollar(c, pause)}
             />
           ))}
+          {collars.some(c => !c.is_demo) && <SmartAlerts api={api} run={run} busy={busy} />}
           {paddocks.length > 0 && (
             <div className="pf-card p-4">
               <p className="text-sm font-bold text-gray-900 mb-2">Your paddocks</p>
@@ -632,6 +635,10 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
           </div>
         </div>
       </button>
+      {c.not_moving_since && (
+        <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2" data-testid="not-moving">
+          Hasn't moved since {c.not_moving_since}. Check the animal, and that the collar is still on.</p>
+      )}
       {alarms.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {alarms.map(a => <span key={a} className="text-xs font-semibold text-red-800 bg-red-50 border border-red-200 rounded-lg px-2 py-0.5 flex items-center gap-1"><AlertTriangle size={12} />{ALARM_TEXT[a]}</span>)}

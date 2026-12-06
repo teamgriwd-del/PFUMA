@@ -980,6 +980,9 @@ CREATE TABLE IF NOT EXISTS collars (
   apn           VARCHAR(60),
   setup_started_at TIMESTAMP NULL,
   resume_preset VARCHAR(12) NULL,             -- while paused: the setting to go back to
+  hb_steps_seen TINYINT NOT NULL DEFAULT 0,   -- a heartbeat (0x03) has carried steps > 0
+  still_since   DATETIME NULL,                -- UTC: start of the 'not moving' window alerted
+  still_alerted_at TIMESTAMP NULL,            -- 'not moving' alert sent for this still spell
   created_by    INT NULL,
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   claimed_at    TIMESTAMP NULL,
@@ -1031,6 +1034,28 @@ CREATE TABLE IF NOT EXISTS collar_commands (
   acked_at   TIMESTAMP NULL,
   KEY idx_collar_commands (collar_id, status),
   FOREIGN KEY (collar_id) REFERENCES collars(id) ON DELETE CASCADE
+);
+
+-- Every step reading (position and heartbeat), for the trial "not moving" alert. Kept 30 days.
+CREATE TABLE IF NOT EXISTS collar_activity (
+  collar_id   INT NOT NULL,
+  fix_time    DATETIME NOT NULL,            -- UTC, the collar's report time
+  kind        VARCHAR(10) NOT NULL,         -- position / heartbeat
+  steps       INT NOT NULL,                 -- the collar's accumulated step count
+  received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (collar_id, fix_time, kind),
+  FOREIGN KEY (collar_id) REFERENCES collars(id) ON DELETE CASCADE
+);
+
+-- Per farmer smart-alert choices. "Not moving" is a trial: off by default.
+CREATE TABLE IF NOT EXISTS collar_alert_settings (
+  owner_id      INT PRIMARY KEY,
+  still_enabled TINYINT NOT NULL DEFAULT 0,
+  still_hours   INT NOT NULL DEFAULT 3,
+  day_start     CHAR(5) NOT NULL DEFAULT '06:00',
+  day_end       CHAR(5) NOT NULL DEFAULT '18:00',
+  updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS collar_raw_uplinks (

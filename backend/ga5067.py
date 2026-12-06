@@ -312,6 +312,13 @@ def build_position(ts: int, lat: float, lon: float, *, speed=0, heading=0, altit
     return body + bytes([checksum(body)])
 
 
+def build_heartbeat(ts: int, *, steps=0, battery_v=3.60, battery_pct=95, temp_c=24.0, humidity=50, alarm=0) -> bytes:
+    """A 0x03 frame (report without a GPS fix), as in the PDF's heartbeat example."""
+    body = bytes([UPLINK, 0x03]) + struct.pack('>IHHBhBB', ts, steps, round(battery_v * 100), battery_pct,
+                                               round(temp_c * 100), humidity, alarm)
+    return body + bytes([checksum(body)])
+
+
 def build_alarm(alarm: int, battery_v=3.60, battery_pct=95) -> bytes:
     body = bytes([UPLINK, 0x04]) + struct.pack('>BHB', alarm, round(battery_v * 100), battery_pct)
     return body + bytes([checksum(body)])

@@ -381,7 +381,8 @@ export default function BleConsole({ lines, checkLines = ['AT+CAT=CFG'], onConfi
         <button className={btnSecondary} type="submit" disabled={!ready || !cmd.trim()}><Send size={14} />Send</button>
       </form>
       <div className="flex flex-wrap gap-1.5">
-        {['AT', 'AT+CAT=CFG', 'AT+NET', 'AT+TPERIOD', 'AT+TIMEZONE', 'AT+LOG=ON', 'AT+CAT=TEST,11223344'].map(q => (
+        {['AT', 'AT+CAT=CFG', 'AT+NET', 'AT+TPERIOD', 'AT+TIMEZONE', 'AT+LOG=ON', 'AT+CAT=TEST,11223344',
+          'AT+TSENSOR=SENSOR,ON', 'AT+SRTIME', 'AT+SMASK', 'AT+TMODE'].map(q => (
           <button key={q} type="button" disabled={!ready} onClick={async () => { setState('busy'); await send(q); setState(s => (s === 'busy' ? 'ready' : s)); }}
             className="px-2 py-0.5 rounded-md border border-gray-200 text-[11px] font-mono text-gray-700 hover:bg-gray-50 disabled:opacity-40">{q}</button>
         ))}
