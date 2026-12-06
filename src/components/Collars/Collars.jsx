@@ -439,7 +439,7 @@ export default function Collars({ currentUser, animals = [] }) {
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
               <p className="font-bold text-gray-900">Collar {claim.newSerial} isn't on PFUMA yet</p>
               <p className="text-sm text-gray-700 mt-1">You can connect it yourself now. It takes about 5 minutes: you need the collar's magnet,
-                its SIM with data, and Agriseen's BLE tool app on your phone. We'll show you each step.</p>
+                its SIM with data, and Chrome on an Android phone or laptop with Bluetooth on. We'll show you each step.</p>
               <Field label="SIM APN (optional)" hint="On a phone using the same network: Settings → Mobile network → Access point names. Leave empty to try the default.">
                 <input className={inputCls} value={claim.apn || ''} onChange={e => setClaim({ ...claim, apn: e.target.value })} placeholder="default" />
               </Field>

@@ -33,7 +33,21 @@ This file is how we talk. The owner is Arnold (GRIWD), who builds PFUMA/INOTHO w
 - Tests: 41 unit tests (`backend/tests`). Browser and API e2e scripts are in `tools/e2e/` (local copies, not committed yet;
   they run against the local servers on 127.0.0.1:5173 and :5000).
 
-**NEXT (Monday):**
+**Added Sun 2026-12-06 (local only, NOT committed or deployed): PFUMA's own Bluetooth setup.** Arnold couldn't
+find where to type the lines in third-party BLE apps, so PFUMA now talks to the collar itself (Web Bluetooth:
+Chrome on Android, Chrome/Edge on a laptop; not iPhone/Safari/Firefox). New `src/components/Collars/BleConsole.jsx`:
+Connect → picks the write+notify pair from the common serial-over-BLE services (Nordic UART, Telink, Microchip,
+FFE0/FFF0/…) → **Configure this collar** sends the 8 lines one by one, ticks each OK/ERROR, then reads back
+`AT+CAT=CFG`, `AT+TPERIOD`, `AT+TIMEZONE`. Also a raw terminal with quick buttons, and Advanced: line ending
+(CR+LF default) and an extra service UUID (from nRF Connect) saved on the device. Step 3 of the setup sheet uses it
+(farmer and admin); the old copy-the-lines box is kept, collapsed. Admin → Collars has a **Bluetooth console** button.
+Tested against a simulated collar (`tools/e2e/e2e_ble_console.py`, 10 checks) + the old setup e2e (wording updated)
++ 41 unit tests: all pass. **Unknown until a real collar:** its BLE service UUID, line ending, and whether it wants
+a BLE password. If Connect says "service PFUMA doesn't know", read it in nRF Connect and paste it under Advanced.
+**Needs deploy to use on the phone**, because the setup lines carry a token that must exist in the production DB.
+
+**NEXT (continuing now, 2026-12-06; "Monday" was only an estimate):**
+0. Codex reviews the Bluetooth setup (Codex task 5 below), then with Arnold's go-ahead: commit + deploy the Bluetooth setup (web only, no backend change).
 1. **Arnold connects a real GA5067** through Admin → Collars, and records the results in
    `DOCUMENTATION/collars/FIELD_TEST.md`.
 2. If it never turns "Connected": the likeliest cause is that the collar won't accept **`:8443`** in
@@ -133,6 +147,50 @@ and admin collar provisioning.
 
 **Status (2026-12-04, Claude): built and tested locally; not committed, pushed or deployed.** The Collars tab now
 exists, so task 3 (wording review) is ready too. Log in locally as farmer `0771000001` / `Pfuma2026!` → *Collars*.
+
+## Codex task 5 (2026-12-06): review PFUMA's own Bluetooth setup (read-only)
+
+Before Arnold commits and deploys. Uncommitted files: `src/components/Collars/BleConsole.jsx` (new),
+`SetupGuide.jsx`, `Admin/CollarsAdminTab.jsx`, `Collars.jsx`, `LiveBoard.jsx`, `tools/e2e/e2e_ble_console.py` (new),
+`tools/e2e/e2e_admin_setup.py`, `tools/e2e/e2e_farmer_connect.py`. See `git diff` and the change log entry.
+
+Please check:
+1. **Web Bluetooth correctness:** `requestDevice` options (`acceptAllDevices` + `optionalServices`, any blocklisted
+   UUIDs?), `findChannel` choice of write/notify characteristic, write chunking (20 bytes), and
+   `writeValueWithoutResponse` vs `writeValueWithResponse` fallback.
+2. **Reply handling:** line buffering across packets, CR+LF split across packets, the 150 ms settle before the
+   next line, the 800 ms leftover flush, OK/ERROR detection (false positives inside a reply? a reply with no OK?),
+   timeouts (4 s, 15 s for `AT+CAT=TEST`).
+3. **State and cleanup:** disconnect and unmount (listeners, timers, `gattserverdisconnected` mid-configure),
+   pressing Configure twice, the collar dropping out after 5 minutes idle.
+4. **Safety:** the setup lines carry the collar's private token. Is it shown, logged or stored anywhere it
+   shouldn't be (localStorage only holds the line ending and custom service UUID)?
+5. **Wording:** plain English for farmers, nothing promising hardware beyond the GA5067 (see `CLAUDE.md`).
+6. Anything the simulated collar in `e2e_ble_console.py` doesn't cover that a real GA5067 might do differently.
+
+Write your verdict in a new section "Codex response: Bluetooth setup" (must-fix / should-fix / fine as is). No code
+edits, commits, pushes or deploys.
+
+## Codex response: Bluetooth setup
+
+### Must-fix
+- None found in the reviewed code. The simulated tests do not establish that the GA5067's actual GATT service, line ending, packet pacing, or AT replies match these assumptions; do a supervised real-collar setup before relying on it in the field.
+
+### Should-fix
+- `src/components/Collars/BleConsole.jsx:169`: every transmitted setup line is added verbatim to the visible log. Those lines contain the collar's secret URL token, and anyone who gets it can forge positions. Avoid logging the token-bearing URL/path (including command replies that echo it), or mask it in the UI; the warning in `SetupGuide.jsx:167` does not prevent the console itself from displaying it.
+- `src/components/Collars/BleConsole.jsx:113-116, 96-110, 186-199`: disconnect/unmount cleanup is incomplete. The device-level `gattserverdisconnected` listener and characteristic notification listener are never removed; `rxTimer` and `settle` are not cleared on teardown; and a disconnect during `send()` leaves its waiter pending until the 4/15-second timeout. Clear timers and resolve/cancel the active send on disconnect/unmount, remove listeners, and stop the configure loop promptly. This can leave timers/listeners attached and cause delayed state updates after closing the guide.
+- `src/components/Collars/BleConsole.jsx:96-110, 164-179`: reply completion recognizes `OK`/`ERROR` only when it is the final content received. A normal reply with a terminal `OK` followed by other trailing text can wait the full timeout and be marked silent; conversely `/ERROR/i` classifies any occurrence of that word anywhere in the reply as an error. Parse complete response lines and use the terminal status line, independent of unrelated body text.
+- `src/components/Collars/BleConsole.jsx:152-161`: 20-byte chunking is a reasonable default-MTU payload, but the no-response path sends chunks back-to-back with no pacing. The simulator accepts this; a real UART-over-BLE peripheral may drop chunks or require a short interval. Verify with the GA5067 and, if required, pace writes or use response writes where supported.
+
+### Fine as is
+- `src/components/Collars/BleConsole.jsx:122`: `acceptAllDevices` with `optionalServices` is the appropriate Web Bluetooth shape for unknown device names while retaining access to requested services. None of the listed serial service UUIDs is an obvious Web Bluetooth blocklisted UUID. The custom service UUID is normalized before use.
+- `src/components/Collars/BleConsole.jsx:30-46, 152-161`: characteristic selection requires a writable characteristic and a notify/indicate characteristic; the write fallback prefers no-response when advertised and falls back to response/legacy writes. This is a workable generic UART strategy, with the real-device pacing caveat above.
+- `src/components/Collars/BleConsole.jsx:82-110, 164-179`: buffering handles ordinary packet splits, including CR and LF split across notifications; the 800 ms flush is suitable for displaying unterminated replies, and the 4 s / 15 s waits are plausible initial limits. They still need validation against the physical collar.
+- `src/components/Collars/SetupGuide.jsx:74-91, 167`: setup clearly names the supported browser/device options and explains the secret URL risk. The wording stays within GA5067 setup and does not promise support for other hardware.
+- `tools/e2e/e2e_ble_console.py`: the fake collar covers basic split replies, ordering, errors, test-message flow, and explicit disconnect. It does not model physical radio loss, write-without-response buffer pressure, real service UUIDs/permissions, authentication/password prompts, or delayed/partial AT replies; the should-fix items above and a real-collar check cover the most consequential gaps.
+
+### 2026-12-06, Codex: Bluetooth setup review
+- **File:** `HANDOFF.md`. Reviewed the requested Web Bluetooth, buffering, cleanup, token exposure, wording, and simulator coverage points. No application code changed.
 
 ## Codex task 4 (2026-12-04): review the live dashboard changes (read-only)
 
@@ -461,6 +519,28 @@ For all three tables, use labels with status colors (never color alone), consist
 ---
 
 ## Change log (newest first)
+
+### 2026-12-06, Claude: Codex Bluetooth review fixed (uncommitted)
+- **File:** `src/components/Collars/BleConsole.jsx`, `tools/e2e/e2e_ble_console.py`.
+- Token: `maskToken()` hides the collar token (shows `••••` + last 4) in the log and the tick list. The full lines stay
+  only in the collapsed "lines it sends" box, for typing into another app (warning kept).
+- Cleanup: `teardown()` on disconnect, unmount and `gattserverdisconnected` clears the rx/settle timers, removes the
+  notify and disconnect listeners, and ends a pending send at once as `lost`; Configure stops on `lost`. The Disconnect
+  button now works mid-run ("Stop and disconnect"). Configure ignores a second press.
+- Status: `replyStatus()` takes the last line that is exactly `OK` / `ERROR` / `+CME|CMS ERROR…`; the word ERROR in a
+  body line no longer counts, and text after `OK` no longer forces the 4 s timeout.
+- Pacing: acknowledged writes when the characteristic has `write`; otherwise without-response with a 15 ms gap.
+- Tests: e2e_ble_console 15/15 (6 new: acked writes, masking x2, body ERROR + trailing text, disconnect mid-command),
+  admin + farmer setup e2e pass, 41 unit tests pass, build OK. A real-collar check is still needed (as Codex says).
+
+### 2026-12-06, Claude: PFUMA's own Bluetooth collar setup (uncommitted)
+- **New:** `src/components/Collars/BleConsole.jsx`, `tools/e2e/e2e_ble_console.py`.
+- **Changed:** `SetupGuide.jsx` (step 2/3 use BleConsole; manual lines collapsed), `CollarsAdminTab.jsx` (Bluetooth
+  console button), `Collars.jsx` + `LiveBoard.jsx` (no more "Agriseen's BLE tool app" wording),
+  `tools/e2e/e2e_admin_setup.py` + `e2e_farmer_connect.py` (new wording, open the collapsed lines).
+- Why: Arnold couldn't configure the collar from vendor BLE apps. Replies are line-buffered across 20-byte packets
+  (a CR+LF split across packets was cutting the next reply: fixed and covered by a test).
+- Local DB had no `0780000000` test admin any more; re-created it locally only (same password as before).
 
 ### 2026-12-04 (late), Codex: collars round-4 review (read-only)
 - **File:** `HANDOFF.md` only. Checked the five logged round-3 fixes against `backend/collars.py` and `SetupGuide.jsx`.

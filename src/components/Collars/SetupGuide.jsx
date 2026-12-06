@@ -1,11 +1,12 @@
 // Connecting a real GA5067 collar to PFUMA, step by step. Used by GRIWD staff
 // (Admin → Operations → Collars) and by farmers (Collars → Add a collar →
 // "connect it myself"). The collar is told PFUMA's address once over
-// Bluetooth; after that it reports over the mobile network by itself, and
+// Bluetooth (BleConsole, from this page); after that it reports over the mobile network by itself, and
 // this guide shows live when its first message arrives.
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { CheckCircle2, Copy, Loader2, Printer, RotateCcw, X } from 'lucide-react';
+import BleConsole from './BleConsole';
 
 const btn = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold border transition disabled:opacity-40';
 const btnSecondary = `${btn} border-gray-300 bg-white text-gray-800 hover:bg-gray-50`;
@@ -73,7 +74,7 @@ export default function SetupGuide({ sheet: initial, refresh, saveApn, restart, 
             <p className="text-sm text-gray-600 mt-1">
               {admin
                 ? 'Done once by GRIWD before the collar goes to a farmer, about 5 minutes.'
-                : 'About 5 minutes, once. You need the collar, its magnet, a SIM with data and Agriseen\'s BLE tool app on your phone.'}
+                : 'About 5 minutes, once. You need the collar, its magnet, a SIM with data, and Chrome on an Android phone or laptop with Bluetooth on.'}
               {' '}After this the collar sends its position to PFUMA over the mobile network by itself. Nobody needs Bluetooth again.
             </p>
           </div>
@@ -86,23 +87,25 @@ export default function SetupGuide({ sheet: initial, refresh, saveApn, restart, 
               until the <b>blue</b> light flashes. If it's already on, skip this.</p>
           </Step>
           <Step n={2} done={connected} title="Open the Bluetooth setup window">
-            <p>Hold the magnet on the power symbol for 5–10 seconds, until the <b>green</b> light flashes. Within 1 minute, open
-              Agriseen's BLE tool app on your phone and connect to the collar.</p>
+            <p>Hold the magnet on the power symbol for 5–10 seconds, until the <b>green</b> light flashes. Within 1 minute, tap
+              <b> Connect to the collar</b> in step 3 and pick it from the list. No other app is needed.</p>
           </Step>
-          <Step n={3} done={connected} title="Send these lines in the BLE app, one at a time">
+          <Step n={3} done={connected} title="Configure it from here">
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-gray-800 font-semibold" htmlFor="setup-apn">SIM APN</label>
               <input id="setup-apn" value={apn} onChange={e => setApn(e.target.value)} placeholder="default"
                 className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm w-44" />
               {apn !== (sheet.apn === 'default' ? '' : sheet.apn) && <button className={btnSecondary} onClick={onSaveApn}>Update the lines</button>}
             </div>
-            <p className="text-xs text-gray-500">Find the APN on any phone using the same network: Settings → Mobile network → Access point names.</p>
-            <pre className="bg-gray-900 text-green-200 text-[11px] leading-relaxed rounded-xl p-3 overflow-x-auto">{sheet.at_commands.join('\n')}</pre>
-            <div className="flex flex-wrap gap-2 items-center">
-              <button className={btnSecondary} onClick={copy}><Copy size={14} />{copied ? 'Copied' : 'Copy all lines'}</button>
-              <span className="text-xs text-gray-500">The last line makes the collar send a test message now.</span>
-            </div>
-            <p className="text-xs text-gray-500">To check what the collar saved, send <code className="bg-gray-100 px-1 rounded">AT+CAT=CFG</code>: it repeats the address and APN back.</p>
+            <p className="text-xs text-gray-500">Find the APN on any phone using the same network: Settings → Mobile network → Access point names. Set it before you tap Configure.</p>
+            <BleConsole lines={sheet.at_commands} checkLines={sheet.check_commands || ['AT+CAT=CFG']} />
+            <p className="text-xs text-gray-500"><i>Configure this collar</i> sends the lines below one by one and ticks each one the collar accepts,
+              then reads the settings back. The last line makes it send a test message to PFUMA.</p>
+            <details>
+              <summary className="cursor-pointer text-xs text-gray-600 font-semibold">The lines it sends (to type them in another BLE app instead)</summary>
+              <pre className="mt-1 bg-gray-900 text-green-200 text-[11px] leading-relaxed rounded-xl p-3 overflow-x-auto">{sheet.at_commands.join('\n')}</pre>
+              <button className={`${btnSecondary} mt-1`} onClick={copy}><Copy size={14} />{copied ? 'Copied' : 'Copy all lines'}</button>
+            </details>
           </Step>
           <Step n={4} done={connected} title="Check it reached PFUMA">
             {connected ? (

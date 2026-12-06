@@ -250,7 +250,7 @@ function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnec
   if (c.status === 'waiting') {
     return (
       <div className="space-y-2 pt-3 border-t border-gray-100">
-        <p className="text-sm text-gray-700">PFUMA hasn't heard from this collar yet. Connect it once with the magnet and Agriseen's BLE tool app;
+        <p className="text-sm text-gray-700">PFUMA hasn't heard from this collar yet. Connect it once with the magnet and PFUMA's Bluetooth setup;
           after that it reports by itself.</p>
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" icon={Radio} onClick={() => onConnect(c)}>Connect it</Button>

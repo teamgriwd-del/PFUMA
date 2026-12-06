@@ -1,13 +1,14 @@
 // Admin → Operations → Collars. GRIWD's side of the GA5067 setup:
 //   1. Register a collar by the serial on its label.
-//   2. Send the setup lines with Agriseen's BLE tool app (once), so the
+//   2. Send the setup lines over Bluetooth from PFUMA itself (once), so the
 //      collar reports to PFUMA over LTE by itself; the sheet shows live
 //      whether its first message has arrived.
 //   3. Print the QR sticker; the farmer scans it to link the collar.
 // Plus "What the collar sent": raw requests, to check a real collar's format.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, FileSearch } from 'lucide-react';
+import { Plus, FileSearch, Bluetooth } from 'lucide-react';
 import SetupGuide from '../Collars/SetupGuide';
+import BleConsole from '../Collars/BleConsole';
 import { API } from '../../config';
 import { Badge, ActionButton, TableFrame, Th, Td, MobileRow, fmtDateTime } from './adminTable';
 
@@ -54,6 +55,7 @@ export default function CollarsAdminTab({ currentUser }) {
   const [sheet, setSheet] = useState(null);
   const [raw, setRaw] = useState(undefined); // undefined = closed, null = unknown tokens
   const [msg, setMsg] = useState('');
+  const [ble, setBle] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -114,6 +116,9 @@ export default function CollarsAdminTab({ currentUser }) {
         </label>
         <ActionButton tone="primary" type="submit" disabled={serial.trim().length < 4}><Plus size={13} className="inline mr-1" />Register collar</ActionButton>
         {msg && <p className="text-sm text-red-700 w-full">{msg}</p>}
+        <button type="button" onClick={() => setBle(true)} className="text-sm font-semibold text-bark-600 flex items-center gap-1">
+          <Bluetooth size={14} />Bluetooth console
+        </button>
         {data.unknown_token_requests > 0 && (
           <button type="button" onClick={() => setRaw(null)} className="ml-auto text-sm font-semibold text-amber-700 flex items-center gap-1">
             <FileSearch size={14} />{data.unknown_token_requests} message{data.unknown_token_requests === 1 ? '' : 's'} from unregistered collars
@@ -153,6 +158,17 @@ export default function CollarsAdminTab({ currentUser }) {
       </TableFrame>
 
       {sheet && <SetupGuide audience="admin" sheet={sheet} refresh={refreshSheet} saveApn={saveApn} restart={restartSheet} onClose={() => { setSheet(null); load(); }} />}
+      {ble && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={() => setBle(false)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6" onMouseDown={e => e.stopPropagation()} role="dialog" aria-label="Bluetooth console">
+            <h3 className="text-lg font-bold text-gray-900">Bluetooth console</h3>
+            <p className="text-xs text-gray-600 mt-1 mb-3">Talk to any GA5067 directly: read its settings, turn on its log, or send a single AT command.
+              Hold the magnet 5–10 s until the green light flashes, then connect within a minute. To set up a new collar, use its <i>Connect it</i> sheet instead.</p>
+            <BleConsole />
+            <div className="text-right mt-4"><ActionButton onClick={() => setBle(false)}>Close</ActionButton></div>
+          </div>
+        </div>
+      )}
       {raw !== undefined && <RawLog collar={raw} headers={headers} onClose={() => setRaw(undefined)} />}
     </div>
   );
