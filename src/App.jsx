@@ -29,10 +29,10 @@ import {
   Zap, Clock, ArrowRight, Tag, Pill, MapPin, FileText,
   RefreshCw, DollarSign, Target, Box, PhoneCall, Star, Wheat, Store,
   Sprout, Check, Syringe, Shield, UserPlus, X, Menu, Eye, EyeOff, Handshake, Radio, FlaskConical, Camera,
-  ShieldAlert, Pencil, BookOpen, Plus,
+  ShieldAlert, Pencil, BookOpen, Plus, Lightbulb,
 } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, ResponsiveContainer, Tooltip, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { Hero, StatCard, StatRow, Button, SectionHeading, StatusBadge, EmptyState, CardColumns } from './components/ui';
+import { Hero, StatCard, StatRow, Button, SectionHeading, StatusBadge, EmptyState, CardColumns, Tips } from './components/ui';
 import { roleHero, speciesPhoto } from './theme/imagery';
 
 import { API } from './config';
@@ -111,14 +111,14 @@ const HeroAlert = ({ count, label, onClick }) => {
   );
 };
 
-// ── Stakeholder Map — shown on all dashboards ──────────────────────────────
+// ── Stakeholder Map — lives on the Tips page (was on every dashboard) ─────
 const StakeholderMap = () => (
   <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
     <div className="flex items-center gap-2 mb-1">
       <Globe size={15} className="text-pfuma-green" />
       <h3 className="text-sm font-bold text-gray-800">How PFUMA/INOTHO Connects Everyone</h3>
     </div>
-    <p className="text-xs text-gray-400 font-medium mb-5">
+    <p className="text-xs text-gray-500 font-medium mb-5">
       PFUMA/INOTHO is a four-stakeholder ecosystem. Every role plays a specific part — here's how they all connect.
     </p>
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
@@ -158,6 +158,167 @@ const StakeholderMap = () => (
     </div>
   </div>
 );
+
+// Phone quick-action strip. Scrolls sideways; while more buttons are hidden
+// off the right edge, a fade in the bar's own colour plus a › arrow shows that
+// the row continues. The fade goes away once you reach the end.
+const QuickActionBar = ({ bg, color, children }) => {
+  const ref = React.useRef(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => { el.removeEventListener('scroll', check); window.removeEventListener('resize', check); };
+  }, []);
+  return (
+    <div className="relative">
+      <div ref={ref} className={`${bg} rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto`}>{children}</div>
+      {more && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-14 rounded-r-2xl flex items-center justify-end pr-2"
+          style={{ background: `linear-gradient(to left, ${color} 45%, transparent)` }}>
+          <ChevronRight size={16} className="text-white" />
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ── Tips page ──────────────────────────────────────────────────────────────
+// One place for "how the system works" explainers, so dashboards show only
+// the work. Reached from the Tips item in every role's sidebar. Content was
+// moved here verbatim from the dashboards (role cards, How to Buy, the
+// stakeholder map); nothing new was written.
+const TipBullets = ({ items }) => (
+  <ul className="space-y-1.5 mb-4">
+    {items.map((t, i) => (
+      <li key={i} className="flex gap-2 text-xs text-gray-600 font-medium leading-relaxed">
+        <span className="text-bark-400" aria-hidden="true">•</span><span>{t}</span>
+      </li>
+    ))}
+  </ul>
+);
+
+const RoleFlow = ({ steps, tone }) => (
+  <div className={`flex items-center gap-2 flex-wrap rounded-xl px-3 py-2.5 text-xs font-bold ${tone}`}>
+    {steps.map(([Icon, label], i) => (
+      <React.Fragment key={label}>
+        {i > 0 && <ArrowRight size={12} className="opacity-50" />}
+        <Icon size={15} />
+        <span>{label}</span>
+      </React.Fragment>
+    ))}
+  </div>
+);
+
+const ROLE_TIPS = {
+  Farmer: {
+    eyebrow: 'text-pfuma-green', title: 'You are the heart of the herd',
+    items: [
+      'Register your animals and track their health.',
+      'Reorder medicine before stocks run low.',
+      'When ready, list animals on the Marketplace — a DVS vet certifies them so buyers across Zimbabwe can bid with confidence.',
+    ],
+    flow: [[Sprout, 'You raise & register'], [Stethoscope, 'Vet certifies health'], [Store, 'Buyer buys']],
+    flowTone: 'bg-green-50 text-pfuma-green',
+    extra: {
+      title: 'Tip of the day',
+      items: [
+        'List cleared animals early to reach more buyers',
+        'Buyers browse the Marketplace daily for freshly-cleared listings. Once Police clear a sale, list it straight away so buyers see your animals early.',
+      ],
+    },
+  },
+  Supplier: {
+    eyebrow: 'text-pfuma-gold', title: 'You are a veterinary medicine & vaccine distributor',
+    items: [
+      'Farmers across Zimbabwe register on PFUMA/INOTHO to manage their herd health.',
+      'When they run low on vaccines or medicines, they contact you through the platform.',
+      'You fulfill the order and dispatch to the farm.',
+    ],
+    flow: [[Sprout, 'Farmer runs low on stock'], [Pill, 'You fulfill & dispatch'], [HeartPulse, 'Animals stay healthy']],
+    flowTone: 'bg-amber-50 text-pfuma-gold',
+  },
+  Buyer: {
+    eyebrow: 'text-pfuma-plum', title: 'You are a livestock buyer & trader',
+    items: [
+      'Farmers list their animals for sale on PFUMA/INOTHO.',
+      'You browse verified listings — each animal comes with a certified Health Passport.',
+      'You place a bid, the farmer accepts.',
+      'A DVS Vet issues an official movement certificate so you can legally transport the animal.',
+    ],
+    flow: [[Sprout, 'Farmer lists'], [Store, 'You bid'], [Stethoscope, 'Vet certifies'], [CheckCircle, 'Sale complete']],
+    flowTone: 'bg-purple-50 text-pfuma-plum',
+    extra: {
+      title: 'How to Buy',
+      items: [
+        '1. Browse Listings — All animals carry a certified PFUMA/INOTHO Health Passport.',
+        '2. Check the Passport — View vaccination history and breed details before bidding.',
+        '3. Place a Bid — Your offer goes directly to the farmer via the platform.',
+        '4. Receive Certificate — DVS movement permit issued on confirmed sale.',
+      ],
+    },
+  },
+  // Vet and Police wording drafted by Codex (task 14), approved by the owner 2026-12-07.
+  Veterinarian: {
+    eyebrow: 'text-blue-700', title: 'You are the DVS vet for your province',
+    items: [
+      'Review animal records and respond to health requests in your province.',
+      'Record vaccinations and treatments so follow-ups stay current.',
+      'Review movement-permit requests and sign after the required checks.',
+    ],
+    flow: [[Sprout, 'Farmer asks for help'], [Syringe, 'You treat & record'], [ShieldCheck, 'You sign the permit']],
+    flowTone: 'bg-blue-50 text-blue-700',
+  },
+  Police: {
+    eyebrow: 'text-slate-700', title: 'You protect livestock sales from theft',
+    items: [
+      'Review identity and ownership or brand documents before clearing a livestock sale.',
+      'Record the clearance decision so eligible listings can appear on the Marketplace.',
+      'Review stolen-animal reports in your area.',
+    ],
+    flow: [[Shield, 'You check documents'], [CheckCircle, 'You clear the sale'], [Store, 'Listing goes live']],
+    flowTone: 'bg-slate-100 text-slate-700',
+  },
+};
+
+const TipsPage = ({ role }) => {
+  const r = ROLE_TIPS[role];
+  return (
+    <div className="p-6 xl:p-8 space-y-6 max-w-5xl">
+      <div className="flex items-center gap-2.5">
+        <span className="w-9 h-9 rounded-xl bg-bark-50 border border-bark-100 flex items-center justify-center text-bark-700">
+          <Lightbulb size={18} aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-lg font-bold text-gray-900">Tips</h2>
+          <p className="text-xs text-gray-500 font-medium">How PFUMA/INOTHO works, in one place.</p>
+        </div>
+      </div>
+
+      {r && (
+        <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+          <p className={`text-xs font-bold uppercase tracking-wide mb-1.5 ${r.eyebrow}`}>Your Role on PFUMA/INOTHO</p>
+          <h3 className="text-sm font-bold text-gray-900 mb-3">{r.title}</h3>
+          <TipBullets items={r.items} />
+          <RoleFlow steps={r.flow} tone={r.flowTone} />
+        </div>
+      )}
+
+      {r?.extra && (
+        <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+          <h3 className="text-sm font-bold text-gray-800 mb-3">{r.extra.title}</h3>
+          <TipBullets items={r.extra.items} />
+        </div>
+      )}
+
+      <StakeholderMap />
+    </div>
+  );
+};
 
 const KpiCard = ({ label, value, sub, accent = 'bg-white border-gray-100', textColor = 'text-gray-900', icon: Icon, iconColor = 'text-gray-400', onClick }) => (
   <div
@@ -249,9 +410,11 @@ const SellDirectlyCard = ({ animals, currentUser }) => {
         <Users size={15} className="text-pfuma-green" />
         <h3 className="text-sm font-bold text-gray-800">Sold to Someone Directly?</h3>
       </div>
-      <p className="text-xs text-gray-400 font-medium mb-4 leading-snug">
-        Sold an animal for cash, off-platform? Generate a code and share it with the buyer — they enter it on their own account to claim it, with its full health history intact. Not needed for a Marketplace sale, which transfers automatically.
-      </p>
+      <Tips className="mb-4" items={[
+        'Sold an animal for cash, off-platform? Generate a code and share it with the buyer.',
+        'They enter it on their own account to claim it, with its full health history intact.',
+        'Not needed for a Marketplace sale, which transfers automatically.',
+      ]} />
       <select value={animalId} onChange={e => setAnimalId(Number(e.target.value))} className="w-full mb-3 px-3.5 py-2.5 bg-gray-50 rounded-xl border-2 border-transparent focus:border-pfuma-green outline-none font-bold text-sm text-gray-800">
         {sellable.map(a => <option key={a.id} value={a.id}>{a.name} — {a.species}</option>)}
       </select>
@@ -327,7 +490,6 @@ const MovementPermitsSummaryCard = ({ currentUser, setActiveTab }) => {
 // panels, matching how the reference design separates phone vs. desktop use.
 // Module-scope for stable identity across FarmerDashboard re-renders.
 const FarmerMobileDashboard = ({ animals, currentUser, setActiveTab, totalValue, forSale, overdueVaccines, critAlerts, inventory }) => {
-  const [tipOpen, setTipOpen] = useState(false);
   const initials = (currentUser?.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const lowStock = inventory.filter(i => i.stock <= i.min);
   const recentAnimals = animals.slice(0, 3);
@@ -409,25 +571,6 @@ const FarmerMobileDashboard = ({ animals, currentUser, setActiveTab, totalValue,
               <span className="text-[0.6875rem] font-semibold leading-none">{q.label}</span>
             </button>
           ))}
-        </div>
-
-        {/* Tip banner — expandable */}
-        <div className="bg-bark-900 border border-white/5 rounded-2xl p-4">
-          <button onClick={() => setTipOpen(o => !o)} className="w-full flex items-center gap-3 text-left">
-            <div className="w-8 h-8 rounded-xl bg-pfuma-gold/15 flex items-center justify-center shrink-0">
-              <Star size={14} className="text-pfuma-gold" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-white text-xs font-bold">Tip of the day</p>
-              <p className="text-white/40 text-xs font-medium truncate">List cleared animals early to reach more buyers</p>
-            </div>
-            {tipOpen ? <X size={14} className="text-white/40 shrink-0" /> : <Plus size={14} className="text-white/40 shrink-0" />}
-          </button>
-          {tipOpen && (
-            <p className="text-white/50 text-xs font-medium mt-3 pt-3 border-t border-white/5 leading-relaxed">
-              Buyers browse the Marketplace daily for freshly-cleared listings. Once Police clear a sale, list it immediately — animals seen in the first 48 hours get more bids on average.
-            </p>
-          )}
         </div>
 
         {/* Action grid */}
@@ -606,24 +749,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
 
       <div className="p-6 xl:p-8 space-y-6">
 
-      {/* Your Role on PFUMA/INOTHO */}
-      <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-        <p className="text-xs font-bold text-pfuma-green uppercase tracking-wide mb-1.5">Your Role on PFUMA/INOTHO</p>
-        <h3 className="text-sm font-bold text-gray-900 mb-2">You are the heart of the herd</h3>
-        <p className="text-xs text-gray-500 font-medium leading-relaxed mb-4">
-          Register your animals, track their health, and reorder medicine before stocks run low. When ready, list animals on the Marketplace — a DVS vet certifies them so buyers across Zimbabwe can bid with confidence.
-        </p>
-        <div className="flex items-center gap-2 flex-wrap bg-green-50 rounded-xl px-3 py-2.5 text-xs font-bold text-pfuma-green">
-          <Sprout size={15} />
-          <span>You raise & register</span>
-          <ArrowRight size={12} className="text-pfuma-green/50" />
-          <Stethoscope size={15} />
-          <span>Vet certifies health</span>
-          <ArrowRight size={12} className="text-pfuma-green/50" />
-          <Store size={15} />
-          <span>Buyer buys</span>
-        </div>
-      </div>
+      {/* "Your Role on PFUMA/INOTHO" card moved to the Tips page */}
 
       {/* Stat row — the numbers carry the hierarchy on their own. No icon
           chips, no coloured tiles: four of those in a row was the single
@@ -700,9 +826,8 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
               <ShoppingCart size={15} className="text-purple-600" />
               <h3 className="text-sm font-bold text-gray-800">Sell Your Animals</h3>
             </div>
-            <p className="text-xs text-gray-400 font-medium mb-4 leading-snug">
-              List any animal below on the PFUMA/INOTHO Marketplace. Every livestock listing waits for Police sale-clearance before buyers can see it or bid — a sold animal can never be listed again.
-            </p>
+            <p className="text-xs text-gray-500 font-medium leading-snug mb-2">Every livestock listing waits for Police sale-clearance before buyers can see it or bid — a sold animal can never be listed again.</p>
+            <Tips className="mb-4">List any animal below on the PFUMA/INOTHO Marketplace.</Tips>
 
             {animals.length === 0 ? (
               <div className="text-center py-6 border-2 border-dashed border-gray-200 rounded-xl">
@@ -794,7 +919,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
               <h3 className="text-sm font-bold text-gray-800">Medicine Cabinet</h3>
               <button onClick={() => setActiveTab('health')} className="text-xs font-bold text-pfuma-green hover:underline uppercase">Manage →</button>
             </div>
-            <p className="text-xs text-gray-400 font-medium mb-4">Your current medicine stock. Medicines are supplied by registered PFUMA/INOTHO Suppliers — contact them via PFUMA/INOTHO Messenger.</p>
+            <Tips className="mb-4">Medicines are supplied by registered PFUMA/INOTHO Suppliers — contact them via PFUMA/INOTHO Messenger.</Tips>
             <div className="space-y-3">
               {inventory.map(item => {
                 const isLow = item.stock <= item.min;
@@ -898,7 +1023,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
               <Users size={15} className="text-pfuma-green" />
               <h3 className="text-sm font-bold text-gray-800">Farmers Near You</h3>
             </div>
-            <p className="text-xs text-gray-400 font-medium mb-4">Connect with other PFUMA/INOTHO farmers to swap tips, feed, or breeding stock.</p>
+            <Tips className="mb-4">Connect with other PFUMA/INOTHO farmers to swap tips, feed, or breeding stock.</Tips>
             {nearbyFarmers.length === 0 ? (
               <p className="text-xs text-gray-400 italic font-medium text-center py-4">No other registered farmers nearby yet</p>
             ) : (
@@ -926,8 +1051,6 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
         <RatingsDashboardCard currentUser={currentUser} />
       </CardColumns>
 
-      {/* Stakeholder map — full width at bottom */}
-      <StakeholderMap />
       </div>
       </div>
     </>
@@ -1280,7 +1403,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
           </div>
 
           {/* Quick actions pill bar */}
-          <div className="bg-pfuma-green rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
+          <QuickActionBar bg="bg-pfuma-green" color="var(--color-pfuma-green)">
             {[
               { icon: MessageSquare, label: 'Messenger', tab: 'vet' },
               { icon: Stethoscope,   label: 'Diagnose',  tab: 'disease' },
@@ -1291,7 +1414,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
                 <q.icon size={13} /><span className="text-xs font-bold">{q.label}</span>
               </button>
             ))}
-          </div>
+          </QuickActionBar>
 
           {/* Active outbreak / tip banner */}
           <div className={`border rounded-2xl p-4 ${activeOutbreak ? 'bg-red-950/60 border-red-900/60' : 'bg-bark-900 border-white/5'}`}>
@@ -1484,7 +1607,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
               </div>
               <button onClick={() => setShowBroadcastForm(p => !p)} className="text-xs font-bold text-pfuma-green hover:underline uppercase">Compose →</button>
             </div>
-            <p className="text-xs text-gray-500 font-medium">Send a message to every farmer in {currentUser?.province || 'your province'} at once — not just one at a time.</p>
+            <Tips>Send a message to every farmer in {currentUser?.province || 'your province'} at once — not just one at a time.</Tips>
             {showBroadcastForm && (
               <form onSubmit={submitBroadcast} className="mt-4 space-y-2 border-t border-white/10 pt-4">
                 <input placeholder="Title (optional)" value={broadcastForm.title} onChange={e => setBroadcastForm(p => ({ ...p, title: e.target.value }))}
@@ -1533,7 +1656,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
               <ShieldCheck size={15} className="text-pfuma-green" />
               <h3 className="text-sm font-bold text-white">Clearance Witness Queue</h3>
             </div>
-            <p className="text-xs text-gray-500 font-medium mb-4">Pending livestock sale clearances waiting on your witness signature (ZRP Form 392, Part D).</p>
+            <Tips className="mb-4">Pending livestock sale clearances waiting on your witness signature (ZRP Form 392, Part D).</Tips>
             {witnessQueue.length === 0 ? (
               <p className="text-xs text-gray-500 font-medium italic text-center py-4">Nothing waiting on you right now.</p>
             ) : (
@@ -1624,7 +1747,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
             <div className="flex justify-between items-center mb-5">
               <div>
                 <h3 className="text-sm font-bold text-white">Farmer Registry — {currentUser?.province || 'Mashonaland West'}</h3>
-                <p className="text-xs text-gray-500 font-medium mt-0.5">Farms under your provincial oversight. Click a farm to open a consultation.</p>
+                <Tips className="mt-0.5">Farms under your provincial oversight. Click a farm to open a consultation.</Tips>
               </div>
             </div>
             <div className="space-y-3">
@@ -1652,7 +1775,7 @@ const VeterinarianDashboard = ({ animals, notifications, setActiveTab, currentUs
               <Handshake size={15} className="text-pfuma-sprout" />
               <h3 className="text-sm font-bold text-white">Group Vet Requests — {currentUser?.province || 'Your Province'}</h3>
             </div>
-            <p className="text-xs text-gray-500 font-medium mb-4">Open requests from farmer cooperatives — one trip can serve a whole dip-tank group at once.</p>
+            <Tips className="mb-4">Open requests from farmer cooperatives — one trip can serve a whole dip-tank group at once.</Tips>
             {vetRequests.length === 0 ? (
               <p className="text-xs text-gray-500 font-medium italic text-center py-4">No open group requests right now.</p>
             ) : (
@@ -1823,7 +1946,7 @@ const SupplierDashboard = ({ inventory, setActiveTab, currentUser, onMessageFarm
           </div>
 
           {/* Quick actions pill bar */}
-          <div className="bg-pfuma-gold rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
+          <QuickActionBar bg="bg-pfuma-gold" color="var(--color-pfuma-gold)">
             {[
               { icon: Plus,          label: 'Add Stock', onClick: onAddStock },
               { icon: Store,         label: 'Marketplace', tab: 'marketplace' },
@@ -1834,7 +1957,7 @@ const SupplierDashboard = ({ inventory, setActiveTab, currentUser, onMessageFarm
                 <q.icon size={13} /><span className="text-xs font-bold">{q.label}</span>
               </button>
             ))}
-          </div>
+          </QuickActionBar>
 
           {/* Stock status banner */}
           <div className={`border rounded-2xl p-4 ${myStock.length === 0 ? 'bg-bark-900 border-white/5' : outOfStockCount > 0 ? 'bg-red-950/60 border-red-900/60' : 'bg-bark-900 border-white/5'}`}>
@@ -1908,23 +2031,7 @@ const SupplierDashboard = ({ inventory, setActiveTab, currentUser, onMessageFarm
 
       <div className="p-6 xl:p-8 space-y-6">
 
-      {/* Role explanation */}
-      <div className="grid grid-cols-1 gap-4">
-        <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
-          <p className="text-xs font-bold text-pfuma-gold uppercase tracking-wide mb-2">Your Role on PFUMA/INOTHO</p>
-          <p className="text-sm font-bold text-gray-800 mb-2">You are a veterinary medicine &amp; vaccine distributor</p>
-          <p className="text-xs text-gray-500 font-medium leading-relaxed mb-3">
-            Farmers across Zimbabwe register on PFUMA/INOTHO to manage their herd health. When they run low on vaccines or medicines, they contact you through the platform. You fulfill the order and dispatch to the farm.
-          </p>
-          <div className="flex items-center gap-2 text-xs font-medium text-gray-500 flex-wrap">
-            <Sprout size={16} className="text-pfuma-gold shrink-0" /><span>Farmer runs low on stock</span>
-            <ArrowRight size={12} className="text-pfuma-gold shrink-0" />
-            <Pill size={16} className="text-pfuma-gold shrink-0" /><span>You fulfill &amp; dispatch</span>
-            <ArrowRight size={12} className="text-pfuma-gold shrink-0" />
-            <HeartPulse size={16} className="text-pfuma-gold shrink-0" /><span>Animals stay healthy</span>
-          </div>
-        </div>
-      </div>
+      {/* Role explanation moved to the Tips page */}
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1949,7 +2056,7 @@ const SupplierDashboard = ({ inventory, setActiveTab, currentUser, onMessageFarm
         <div className="bg-pfuma-gold/10 border-2 border-dashed border-pfuma-gold/40 rounded-2xl p-6 flex items-center justify-between gap-4 flex-wrap">
           <div>
             <h3 className="text-sm font-bold text-gray-800 mb-1">You haven't added any stock yet</h3>
-            <p className="text-xs text-gray-500 font-medium max-w-md">Posting a product on the Marketplace is how your stock gets into PFUMA/INOTHO — the quantity you enter is what farmers see and can order against.</p>
+            <p className="text-xs text-gray-500 font-medium max-w-md">The quantity you enter is what farmers see and can order against.</p>
           </div>
           <button onClick={onAddStock} className="shrink-0 flex items-center gap-2 px-5 py-3 bg-pfuma-gold text-white rounded-xl font-bold text-xs uppercase tracking-wide hover:bg-amber-600 transition">
             <Plus size={15} /> Add Your First Product
@@ -2065,7 +2172,6 @@ const SupplierDashboard = ({ inventory, setActiveTab, currentUser, onMessageFarm
         <RatingsDashboardCard currentUser={currentUser} />
       </CardColumns>
 
-      <StakeholderMap />
       </div>
       </div>
     </>
@@ -2187,7 +2293,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
           </div>
 
           {/* Quick actions pill bar */}
-          <div className="bg-pfuma-plum rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
+          <QuickActionBar bg="bg-pfuma-plum" color="var(--color-pfuma-plum)">
             {[
               { icon: Store,         label: 'Marketplace', tab: 'marketplace' },
               { icon: Tag,           label: 'Claim',       onClick: () => setMobileClaimOpen(v => !v) },
@@ -2198,7 +2304,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
                 <q.icon size={13} /><span className="text-xs font-bold">{q.label}</span>
               </button>
             ))}
-          </div>
+          </QuickActionBar>
 
           {/* Claim animal — collapsible form */}
           {mobileClaimOpen && (
@@ -2276,25 +2382,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
 
       <div className="p-6 xl:p-8 space-y-6">
 
-      {/* Role explanation */}
-      <div className="grid grid-cols-1 gap-4">
-        <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
-          <p className="text-xs font-bold text-pfuma-plum uppercase tracking-wide mb-2">Your Role on PFUMA/INOTHO</p>
-          <p className="text-sm font-bold text-gray-800 mb-2">You are a livestock buyer &amp; trader</p>
-          <p className="text-xs text-gray-500 font-medium leading-relaxed mb-3">
-            Farmers list their animals for sale on PFUMA/INOTHO. You browse verified listings — each animal comes with a certified Health Passport. You place a bid, the farmer accepts, and a DVS Vet issues an official movement certificate so you can legally transport the animal.
-          </p>
-          <div className="flex items-center gap-2 text-xs font-medium text-gray-500 flex-wrap">
-            <Sprout size={16} className="text-pfuma-plum shrink-0" /><span>Farmer lists</span>
-            <ArrowRight size={12} className="text-pfuma-plum shrink-0" />
-            <Store size={16} className="text-pfuma-plum shrink-0" /><span>You bid</span>
-            <ArrowRight size={12} className="text-pfuma-plum shrink-0" />
-            <Stethoscope size={16} className="text-pfuma-plum shrink-0" /><span>Vet certifies</span>
-            <ArrowRight size={12} className="text-pfuma-plum shrink-0" />
-            <CheckCircle size={16} className="text-pfuma-plum shrink-0" /><span>Sale complete</span>
-          </div>
-        </div>
-      </div>
+      {/* Role explanation moved to the Tips page */}
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -2512,26 +2600,7 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
             )}
           </div>
 
-          {/* How it works */}
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-            <h3 className="text-sm font-bold text-gray-800 mb-3">How to Buy</h3>
-            <div className="space-y-3">
-              {[
-                { n: '1', t: 'Browse Listings', d: 'All animals carry a certified PFUMA/INOTHO Health Passport' },
-                { n: '2', t: 'Check the Passport', d: 'View vaccination history and breed details before bidding' },
-                { n: '3', t: 'Place a Bid', d: 'Your offer goes directly to the farmer via the platform' },
-                { n: '4', t: 'Receive Certificate', d: 'DVS movement permit issued on confirmed sale' },
-              ].map(s => (
-                <div key={s.n} className="flex items-start gap-3">
-                  <div className="w-5 h-5 bg-pfuma-plum rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 mt-0.5">{s.n}</div>
-                  <div>
-                    <p className="text-xs font-bold text-gray-800">{s.t}</p>
-                    <p className="text-xs text-gray-400 font-medium">{s.d}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          {/* "How to Buy" moved to the Tips page */}
 
           {/* Contact seller */}
           <button onClick={() => setActiveTab('vet')} className="w-full flex items-center gap-3 p-4 bg-pfuma-plum rounded-2xl text-left hover:bg-violet-700 transition group">
@@ -2545,7 +2614,6 @@ const BuyerDashboard = ({ setActiveTab, currentUser, onMessageSeller }) => {
         <RatingsDashboardCard currentUser={currentUser} />
       </CardColumns>
 
-      <StakeholderMap />
       </div>
       </div>
     </>
@@ -2804,7 +2872,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
           </div>
 
           {/* Quick actions pill bar */}
-          <div className="bg-red-700 rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
+          <QuickActionBar bg="bg-red-700" color="var(--color-red-700)">
             {[
               { icon: UserPlus,      label: 'Add Officer', onClick: () => { setShowAddOfficer(true); setOfficerError(''); scrollToId('police-officer-form'); } },
               { icon: Store,         label: 'Marketplace', tab: 'marketplace' },
@@ -2814,7 +2882,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
                 <q.icon size={13} /><span className="text-xs font-bold">{q.label}</span>
               </button>
             ))}
-          </div>
+          </QuickActionBar>
 
           {/* Status banner */}
           <div className={`border rounded-2xl p-4 ${theftAlerts.length ? 'bg-red-950/60 border-red-900/60' : 'bg-bark-900 border-white/5'}`}>
@@ -3257,7 +3325,6 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
         </div>
       </div>
 
-      <StakeholderMap />
 
       {viewingUser && <UserDetailModal user={viewingUser} currentUser={currentUser} onClose={() => setViewingUser(null)} />}
       </div>
@@ -3272,6 +3339,7 @@ const NAV_SECTIONS = {
       section: 'Overview',
       items: [
         { tab: 'dashboard',   icon: LayoutDashboard, label: 'Dashboard',     desc: 'Your farm at a glance' },
+        { tab: 'tips',        icon: Lightbulb,       label: 'Tips',          desc: 'How PFUMA/INOTHO works' },
       ]
     },
     {
@@ -3304,6 +3372,7 @@ const NAV_SECTIONS = {
       section: 'Overview',
       items: [
         { tab: 'dashboard',   icon: LayoutDashboard, label: 'Dashboard',     desc: 'Provincial health overview' },
+        { tab: 'tips',        icon: Lightbulb,       label: 'Tips',          desc: 'How PFUMA/INOTHO works' },
       ]
     },
     {
@@ -3330,6 +3399,7 @@ const NAV_SECTIONS = {
       section: 'Overview',
       items: [
         { tab: 'dashboard',   icon: LayoutDashboard, label: 'Dashboard',     desc: 'Orders & fulfillment summary' },
+        { tab: 'tips',        icon: Lightbulb,       label: 'Tips',          desc: 'How PFUMA/INOTHO works' },
       ]
     },
     {
@@ -3348,6 +3418,7 @@ const NAV_SECTIONS = {
       section: 'Overview',
       items: [
         { tab: 'dashboard',   icon: LayoutDashboard, label: 'Dashboard',     desc: 'Market overview & your bids' },
+        { tab: 'tips',        icon: Lightbulb,       label: 'Tips',          desc: 'How PFUMA/INOTHO works' },
       ]
     },
     {
@@ -3371,6 +3442,7 @@ const NAV_SECTIONS = {
       section: 'Overview',
       items: [
         { tab: 'dashboard',   icon: LayoutDashboard, label: 'Dashboard',     desc: 'Verification & clearance queues' },
+        { tab: 'tips',        icon: Lightbulb,       label: 'Tips',          desc: 'How PFUMA/INOTHO works' },
       ]
     },
     {
@@ -4140,6 +4212,7 @@ function App() {
           {activeTab === 'collars' && role === 'Farmer' && <ErrorBoundary><Collars currentUser={currentUser} animals={animals} /></ErrorBoundary>}
           {activeTab === 'stolen' && role === 'Police' && <ErrorBoundary><StolenAnimals currentUser={currentUser} /></ErrorBoundary>}
           {activeTab === 'sharedCollars' && role === 'Veterinarian' && <ErrorBoundary><SharedCollars currentUser={currentUser} /></ErrorBoundary>}
+          {activeTab === 'tips'        && <ErrorBoundary><TipsPage role={role} /></ErrorBoundary>}
           {activeTab === 'tradingJournal' && <ErrorBoundary><TradingJournal currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
         </div>
 

@@ -6,7 +6,7 @@ import {
   ChevronDown, ChevronUp, Search, Stethoscope, ClipboardList,
   CheckCircle, Camera, RotateCcw, Tag, Phone, ArrowRight
 } from 'lucide-react';
-import { Hero } from '../ui';
+import { Hero, Tips } from '../ui';
 import { photo } from '../../theme/imagery';
 import './DiseaseDetection.css';
 
@@ -253,7 +253,12 @@ const DiseaseDetection = ({ animals = [], onAddAuditLog, onCallVet }) => {
               <div className="w-6 h-6 rounded-full bg-gray-100 text-gray-500 flex items-center justify-center text-xs font-bold"></div>
               <h3 className="text-sm font-bold text-gray-800">Photo Check <span className="text-gray-400 font-medium text-xs">(Optional shortcut)</span></h3>
             </div>
-            <p className="text-xs text-gray-400 font-medium mb-4">Upload a clear photo of the animal's skin, mouth, or legs. We'll scan it for visible discoloration and texture patterns and suggest symptoms to check — this is a coarse visual heuristic, not a diagnosis, so always verify against what you see in person.</p>
+            <p className="text-xs text-gray-500 font-medium mb-2">A rough visual check, not a diagnosis.</p>
+            <Tips className="mb-4" items={[
+              'Upload a clear photo of the animal\'s skin, mouth, or legs.',
+              'We scan it for visible discoloration and texture patterns and suggest symptoms to check.',
+              'Always verify against what you see in person.',
+            ]} />
 
             {isAnalyzingImage ? (
               <div className="flex items-center gap-4 py-4">
@@ -306,7 +311,7 @@ const DiseaseDetection = ({ animals = [], onAddAuditLog, onCallVet }) => {
                   <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${step2done ? 'bg-pfuma-green text-white' : 'bg-gray-100 text-gray-500'}`}>{step2done ? '✓' : '2'}</div>
                   <h3 className="text-sm font-bold text-gray-800">Tick every symptom you can see</h3>
                 </div>
-                <p className="text-xs text-gray-400 font-medium ml-8">Check all symptoms that apply — more symptoms = more accurate result. Ticked symptoms turn green.</p>
+                <Tips className="ml-8">Check all symptoms that apply — more symptoms = more accurate result. Ticked symptoms turn green.</Tips>
               </div>
               {selectedSymptoms.length > 0 && (
                 <div className="flex items-center gap-2 bg-pfuma-green/10 border border-pfuma-green/20 px-3 py-1.5 rounded-full">
@@ -597,7 +602,7 @@ const DiseaseDetection = ({ animals = [], onAddAuditLog, onCallVet }) => {
             </div>
           )}
 
-          {/* Quick tip */}
+          {/* Quick tip: keep the urgency guidance visible */}
           <div className="bg-pfuma-green/5 border border-pfuma-green/20 rounded-2xl p-4">
             <p className="text-xs font-bold text-pfuma-green uppercase tracking-wide mb-1">Pro Tip</p>
             <p className="text-xs text-gray-600 font-medium leading-relaxed">

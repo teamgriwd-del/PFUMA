@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Package, AlertTriangle, Plus, RefreshCw, Store, ArrowRight } from 'lucide-react';
 
+import { Tips } from '../ui';
 import { API } from '../../config';
 
 const STOCK_CATEGORIES = ['medicine', 'equipment', 'feed'];
@@ -102,7 +103,7 @@ const SupplierStock = ({ currentUser, setActiveTab }) => {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2"><Package size={20} className="text-pfuma-gold" /> Supply Chain</h2>
-          <p className="text-xs text-gray-400 font-medium mt-1">Real stock levels for what you sell — restock here as orders come in.</p>
+          <Tips className="mt-1">Real stock levels for what you sell — restock here as orders come in.</Tips>
         </div>
         <button onClick={() => setActiveTab('marketplace')} className="flex items-center gap-2 px-4 py-2.5 bg-pfuma-gold text-white rounded-xl text-xs font-bold uppercase hover:bg-amber-600 transition">
           <Store size={14} /> Post New Product <ArrowRight size={13} />

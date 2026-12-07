@@ -9,8 +9,8 @@
 // data fetching, validation and API calls stay in the feature components
 // that already own them.
 
-import React from 'react';
-import { ArrowRight, Search, Inbox, Loader2 } from 'lucide-react';
+import React, { useState, useId } from 'react';
+import { ArrowRight, Search, Inbox, Loader2, Lightbulb, ChevronDown } from 'lucide-react';
 
 // ── cx ──
 // Tiny class joiner. Not worth a dependency; falsy entries drop out so
@@ -106,6 +106,45 @@ export const SectionHeading = ({ eyebrow, title, sub, action, light, className, 
     {action && <div className="shrink-0">{action}</div>}
   </div>
 );
+
+/**
+ * Tips: "how this works" text, folded away behind a small chip so the
+ * screen shows the work, not the manual. Closed by default; one tap opens it
+ * in place. Use it for explanations only, never for warnings or anything the
+ * user must read before acting (those stay visible).
+ *
+ *   <Tips>Medicines come from registered suppliers.</Tips>
+ *   <Tips items={['Browse listings', 'Check the passport']} />
+ *   <Tips label="How to buy" items={[...]} />  // custom chip text
+ */
+export const Tips = ({ label = 'Tips', items, children, defaultOpen = false, className }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
+  return (
+    <div className={cx('text-left', className)}>
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        aria-controls={id}
+        className="inline-flex items-center gap-1.5 min-h-10 rounded-full border border-bark-200 bg-bark-50 px-3.5 text-xs font-semibold text-bark-700 hover:bg-bark-100 transition"
+      >
+        <Lightbulb size={12} aria-hidden="true" />
+        {label}
+        <ChevronDown size={12} aria-hidden="true" className={cx('transition-transform', open && 'rotate-180')} />
+      </button>
+      <div id={id} hidden={!open} className="mt-2 rounded-xl border border-bark-100 bg-bark-50/60 px-3.5 py-3 text-xs leading-relaxed text-gray-700">
+        {items ? (
+          <ul className="space-y-1.5">
+            {items.map((t, i) => (
+              <li key={i} className="flex gap-2"><span className="text-bark-400" aria-hidden="true">•</span><span>{t}</span></li>
+            ))}
+          </ul>
+        ) : children}
+      </div>
+    </div>
+  );
+};
 
 /* ════════════════════════════════════════════════════════════════════════
    STATUS

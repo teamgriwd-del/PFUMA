@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { BookOpen, TrendingUp, Users, ArrowRight, Store } from 'lucide-react';
 
+import { Tips } from '../ui';
 import { API } from '../../config';
 
 // Shared by Supplier and Buyer — the shape of /trading-journal/mine differs
@@ -36,7 +37,7 @@ const TradingJournal = ({ currentUser, setActiveTab }) => {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2"><BookOpen size={20} className="text-pfuma-green" /> Trading Journal</h2>
-          <p className="text-xs text-gray-400 font-medium mt-1">Your real trade history on PFUMA/INOTHO — who you trade with most, and how much.</p>
+          <Tips className="mt-1">Your real trade history on PFUMA/INOTHO — who you trade with most, and how much.</Tips>
         </div>
         <button onClick={() => setActiveTab('marketplace')} className="flex items-center gap-2 px-4 py-2.5 bg-pfuma-green text-white rounded-xl text-xs font-bold uppercase hover:bg-green-700 transition">
           <Store size={14} /> {isSupplier ? 'List New Stock' : 'Browse Marketplace'} <ArrowRight size={13} />
@@ -77,7 +78,7 @@ const TradingJournal = ({ currentUser, setActiveTab }) => {
               <Users size={16} className="text-pfuma-green" />
               <h3 className="text-sm font-bold text-gray-800">{counterpartyLabel}</h3>
             </div>
-            <p className="text-xs text-gray-400 font-medium mb-4">Your top trading partners, ranked by {isSupplier ? 'order count' : 'value traded'}</p>
+            <Tips className="mb-4">Your top trading partners, ranked by {isSupplier ? 'order count' : 'value traded'}</Tips>
             {counterparties.length === 0 ? (
               <div className="text-center py-10 border-2 border-dashed border-gray-200 rounded-2xl">
                 <BookOpen size={28} className="mx-auto text-gray-300 mb-2" />

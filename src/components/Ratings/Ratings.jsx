@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, Star, ShieldCheck, Handshake, Calendar, BadgeCheck, MessageSquare } from 'lucide-react';
 
+import { Tips } from '../ui';
 import { API } from '../../config';
 
 // Trust ratings between trading parties. Every rating is tied to a real
@@ -229,7 +230,7 @@ export const RatingsDashboardCard = ({ currentUser }) => {
 
       {pending.length > 0 && (
         <div className="mt-3 space-y-2">
-          <p className="text-xs text-gray-500 font-medium">Rate your recent deals — ratings help honest traders stand out.</p>
+          <p className="text-xs text-gray-500 font-medium">Rate your recent deals.</p><Tips className="mt-1">Ratings help honest traders stand out.</Tips>
           {error && <p className="text-xs text-red-600 font-medium">{error}</p>}
           {pending.map(deal => {
             const key = `${deal.context_type}-${deal.context_id}`;

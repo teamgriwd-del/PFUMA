@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
+import { Tips } from '../ui';
 import { API } from '../../config';
 import CollarsAdminTab from './CollarsAdminTab';
 import UserDetailModal, { DetailRow } from '../UserDetailModal';
@@ -801,7 +802,7 @@ const ActivityTab = ({ currentUser }) => {
   return (
     <div className="bg-white border border-gray-100 rounded-2xl shadow-sm p-5">
       <h3 className="text-sm font-bold text-gray-800 mb-1">Recent Activity — Platform-Wide</h3>
-      <p className="text-xs text-gray-400 font-medium mb-4">Everything happening across every account, most recent first. Click any entry to open its full details.</p>
+      <Tips className="mb-4">Everything happening across every account, most recent first. Click any entry to open its full details.</Tips>
       {loading ? (
         <p className="text-xs text-gray-400 font-medium italic text-center py-10">Loading…</p>
       ) : feed.length === 0 ? (

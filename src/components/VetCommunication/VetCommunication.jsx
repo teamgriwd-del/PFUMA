@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import './VetCommunication.css';
 
+import { Tips } from '../ui';
 import { API } from '../../config';
 
 // Backend role strings, used consistently — no more separate "type" vocabulary.
@@ -451,7 +452,7 @@ const VetCommunication = ({ animals = [], currentUser, intent, onIntentConsumed 
               <Plus size={18} />
             </button>
           </div>
-          <p className="text-xs text-gray-400 font-medium mb-4">Any verified PFUMA/INOTHO member can message any other — vets, suppliers, farmers &amp; buyers.</p>
+          <Tips className="mb-4">Any verified PFUMA/INOTHO member can message any other — vets, suppliers, farmers &amp; buyers.</Tips>
           {!apiOnline && (
             <div className="mb-3 flex items-center gap-2 bg-yellow-50 border border-yellow-200 px-3 py-2 rounded-xl text-xs font-bold text-yellow-700">
               Can't reach the PFUMA/INOTHO API — check the Flask backend is running.

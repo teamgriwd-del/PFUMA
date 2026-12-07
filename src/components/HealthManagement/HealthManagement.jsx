@@ -6,7 +6,7 @@ import {
   HeartPulse, Package, AlertTriangle, Baby, Info, BookOpen,
   CheckCircle, Tag, Calendar, FlaskConical, RefreshCw
 } from 'lucide-react';
-import { Hero } from '../ui';
+import { Hero, Tips } from '../ui';
 import { photo } from '../../theme/imagery';
 import './HealthManagement.css';
 
@@ -445,7 +445,7 @@ const HealthManagement = ({ animals, auditLog, onAddAuditLog, inventory, onRefre
                         {matingSaving ? '…' : 'Save'}
                       </button>
                     </div>
-                    <p className="text-xs text-gray-400 font-medium mt-1.5">Saved so it's still here next time you open this animal — not just a one-off calculator.</p>
+                    <Tips className="mt-1.5">Saved so it's still here next time you open this animal — not just a one-off calculator.</Tips>
 
                     {gestationInfo && (
                       <div className={`mt-3 p-4 rounded-2xl ${gestationInfo.isOverdue ? 'bg-red-50 border border-red-200' : gestationInfo.isUrgent ? 'bg-orange-50 border border-orange-200' : 'bg-green-50 border border-green-200'}`}>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 
 import { API } from '../../config';
+import { Tips } from '../ui';
 
 const STATUS_BADGE = {
   open:      'bg-gray-100 text-gray-600',
@@ -244,9 +245,10 @@ const CooperativeHome = ({ currentUser, coop, onChanged }) => {
             <p className="text-gray-400 text-sm font-medium mb-2">
               {coop.district ? `${coop.district}, ` : ''}{coop.province}{coop.dip_tank_location ? ` · ${coop.dip_tank_location}` : ''} · {coop.members.length} member{coop.members.length !== 1 ? 's' : ''}
             </p>
-            <p className="text-gray-500 text-xs font-medium leading-relaxed max-w-lg">
-              This is your shared group for the tasks that only make sense done together: agree one dip day below so the whole group shows up on the same day instead of coordinating by word of mouth, and post a vet request that any verified vet in {coop.province} can pick up for a single group visit — cheaper and faster than everyone booking their own.
-            </p>
+            <Tips className="max-w-lg" items={[
+              'Agree one dip day below so the whole group shows up on the same day.',
+              `Post a vet request that any verified vet in ${coop.province} can pick up for a single group visit — cheaper and faster than everyone booking their own.`,
+            ]} />
           </div>
           <button onClick={leave} disabled={busy} className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold uppercase transition disabled:opacity-50">
             <LogOut size={12} /> Leave
@@ -264,7 +266,7 @@ const CooperativeHome = ({ currentUser, coop, onChanged }) => {
         {/* Members */}
         <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
           <h3 className="text-sm font-bold text-gray-800 mb-1 flex items-center gap-2"><Users size={15} className="text-pfuma-green" /> Members</h3>
-          <p className="text-xs text-gray-400 font-medium mb-3">Everyone sharing this dip tank / grazing group, and how many animals each of them has registered.</p>
+          <p className="text-xs text-gray-400 font-medium mb-3">Animals registered by each member.</p>
           <div className="space-y-2.5">
             {coop.members.map(m => (
               <div key={m.id} className="flex items-center gap-3 p-2.5 bg-gray-50 rounded-xl">
@@ -321,7 +323,7 @@ const CooperativeHome = ({ currentUser, coop, onChanged }) => {
             <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2"><Stethoscope size={15} className="text-pfuma-gold" /> Vet Requests</h3>
             <button onClick={() => setShowReqForm(p => !p)} className="text-xs font-bold text-pfuma-green hover:underline uppercase">+ Request</button>
           </div>
-          <p className="text-xs text-gray-400 font-medium mb-3">Post once for the whole group — any verified vet in {coop.province} can claim it and see it as "open" until they do.</p>
+          <Tips className="mb-3">Post once for the whole group — any verified vet in {coop.province} can claim it and see it as "open" until they do.</Tips>
           {showReqForm && (
             <form onSubmit={submitRequest} className="mb-4 space-y-2 bg-gray-50 rounded-xl p-3">
               <input required placeholder="What's needed? e.g. Group health check on dip day" value={reqForm.reason} onChange={e => setReqForm(p => ({ ...p, reason: e.target.value }))}

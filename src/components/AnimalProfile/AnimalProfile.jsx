@@ -11,7 +11,7 @@ import { BatteryGauge } from '../Collars/Power';
 import Lightbox from '../Lightbox';
 import StolenCard from '../Theft/StolenCard';
 import { API } from '../../config';
-import { Hero, Button, StatusBadge, EmptyState, SearchInput, FilterSelect, FilterBar } from '../ui';
+import { Hero, Button, StatusBadge, EmptyState, SearchInput, FilterSelect, FilterBar, Tips } from '../ui';
 import { photo, speciesPhoto } from '../../theme/imagery';
 import './AnimalProfile.css';
 
@@ -209,7 +209,7 @@ const HealthPassport = ({ animal, auditLog, currentUser, onClose }) => {
                 </>
               ) : (
                 <>
-                  <p className="text-xs text-gray-500 font-medium mb-3">A signed, independently-checkable document a bank or insurer can accept as collateral evidence.</p>
+                  <Tips className="mb-3">A signed, independently-checkable document a bank or insurer can accept as collateral evidence.</Tips>
                   <button onClick={issueCertificate} disabled={certBusy} className="w-full py-2 bg-gray-800 text-white rounded-lg font-bold text-xs uppercase tracking-wide hover:bg-gray-900 transition disabled:opacity-50">
                     {certBusy ? 'Issuing…' : 'Issue Valuation Certificate'}
                   </button>
@@ -568,9 +568,11 @@ const TransferCard = ({ animal, currentUser }) => {
         <Users size={15} className="text-pfuma-green" />
         <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wide">Transfer to New Owner</h4>
       </div>
-      <p className="text-xs text-gray-400 font-medium mb-3">
-        Selling off-platform (cash, in person)? Generate a code and share it with the buyer — they enter it on their own account to claim this animal, with its full history intact. Not needed for a Marketplace sale, which transfers automatically.
-      </p>
+      <Tips className="mb-3" items={[
+        'Selling off-platform (cash, in person)? Generate a code and share it with the buyer.',
+        'They enter it on their own account to claim this animal, with its full history intact.',
+        'Not needed for a Marketplace sale, which transfers automatically.',
+      ]} />
       {transfer === undefined ? (
         <p className="text-xs text-gray-400 italic">Checking…</p>
       ) : transfer ? (
@@ -1237,23 +1239,11 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
               </div>
             </div>
 
-            {/* Quick tip */}
-            <div className="bg-pfuma-green/5 border border-pfuma-green/20 rounded-2xl p-4">
-              <p className="text-xs font-bold text-pfuma-green uppercase tracking-wide mb-1">Health Passport</p>
-              <p className="text-xs text-gray-600 font-medium leading-relaxed">
-                Open any animal's profile and tap "Open Passport" to generate a certified health document required for livestock movement permits and sales in Zimbabwe.
-              </p>
-            </div>
-
-            {/* Listing tip */}
-            {forSaleCount === 0 && (
-              <div className="bg-yellow-50 border border-yellow-200 rounded-2xl p-4">
-                <p className="text-xs font-bold text-yellow-700 uppercase tracking-wide mb-1">Marketplace</p>
-                <p className="text-xs text-gray-600 font-medium leading-relaxed">
-                  Open an animal's profile and tap "Not Listed" under Market to start a listing. It stays hidden until Police clear the sale, then it appears on the Marketplace.
-                </p>
-              </div>
-            )}
+            {/* How-to tips, folded away (were two always-open boxes) */}
+            <Tips items={[
+              'Health Passport: open any animal\'s profile and tap "Open Passport" to generate the certified health document needed for movement permits and sales.',
+              ...(forSaleCount === 0 ? ['Marketplace: open an animal\'s profile and tap "Not Listed" under Market to start a listing. It stays hidden until Police clear the sale.'] : []),
+            ]} />
           </div>
         )}
       </div>

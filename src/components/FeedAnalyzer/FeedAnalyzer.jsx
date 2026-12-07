@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 
 import { API } from '../../config';
-import { Hero } from '../ui';
+import { Hero, Tips } from '../ui';
 import { photo } from '../../theme/imagery';
 
 const DEMO_FEEDS = [
@@ -207,12 +207,10 @@ const RationBuilder = ({ currentUser, animals, feeds, onUpdateAnimal }) => {
   return (
     <div className="space-y-5">
       {/* Pitch line */}
-      <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex items-start gap-3">
-        <Calculator size={16} className="text-pfuma-green mt-0.5 shrink-0" />
-        <p className="text-xs text-gray-600 font-medium leading-relaxed">
-          <span className="font-bold text-gray-800">This is the difference:</span> you already know Maize is energy and Soya is protein. What you don't know off the top of your head is exactly how many grams of protein <em>this specific animal</em>, at <em>this weight and age</em>, needs today — and what that ration actually costs at real PFUMA/INOTHO supplier prices. That's what this calculates.
-        </p>
-      </div>
+      <Tips label="What this calculates" items={[
+        'How many grams of protein and energy this specific animal needs today, at its weight and age.',
+        'What that ration costs at real PFUMA/INOTHO supplier prices.',
+      ]} />
 
       {/* Animal picker */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
@@ -435,12 +433,10 @@ const DrySeasonBudget = ({ currentUser }) => {
 
   return (
     <div className="space-y-5">
-      <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex items-start gap-3">
-        <CloudRain size={16} className="text-pfuma-green mt-0.5 shrink-0" />
-        <p className="text-xs text-gray-600 font-medium leading-relaxed">
-          <span className="font-bold text-gray-800">The question that actually matters in a drought:</span> not what's in your feed bag, but whether you have enough of it. This totals the dry-matter tonnage your <em>whole registered herd</em> needs to survive the dry season, and what that costs at real PFUMA/INOTHO listings — so you can start sourcing before the veld runs out.
-        </p>
-      </div>
+      <Tips label="What this calculates" items={[
+        'The dry-matter tonnage your whole registered herd needs to survive the dry season.',
+        'What that costs at real PFUMA/INOTHO listings, so you can start sourcing before the veld runs out.',
+      ]} />
 
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
         <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block">Months until the rains return</label>

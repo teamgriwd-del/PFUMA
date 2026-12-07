@@ -10,6 +10,7 @@ import { Plus, FileSearch, Bluetooth } from 'lucide-react';
 import SetupGuide from '../Collars/SetupGuide';
 import BleConsole from '../Collars/BleConsole';
 import { BatteryGauge, powerNote, PAUSE_CONFIRM } from '../Collars/Power';
+import { Tips } from '../ui';
 import { API } from '../../config';
 import { Badge, ActionButton, TableFrame, Th, Td, MobileRow, fmtDateTime } from './adminTable';
 
@@ -22,7 +23,7 @@ const RawLog = ({ collar, headers, onClose }) => {
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={onClose}>
       <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6" onMouseDown={e => e.stopPropagation()} role="dialog" aria-label="Raw collar messages">
         <h3 className="text-lg font-bold text-gray-900">What {collar ? collar.serial : 'unknown collars'} sent</h3>
-        <p className="text-xs text-gray-600 mt-1">Exactly as received, newest first. Use this to check a real collar's message format against the PDF.</p>
+        <Tips className="mt-1">Exactly as received, newest first. Use this to check a real collar's message format against the PDF.</Tips>
         {!rows ? <p className="mt-4 text-sm text-gray-500">Loading…</p> : rows.length === 0 ? <p className="mt-4 text-sm text-gray-500">Nothing received yet.</p> : (
           <div className="mt-4 space-y-3">
             {rows.map(r => (
@@ -66,8 +67,7 @@ const StepLog = ({ collar, headers, onClose }) => {
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={onClose}>
       <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6" onMouseDown={e => e.stopPropagation()} role="dialog" aria-label="Step readings">
         <h3 className="text-lg font-bold text-gray-900">Steps from {collar.serial}</h3>
-        <p className="text-xs text-gray-600 mt-1">Every step count the collar reported, oldest first (Zimbabwe time). Use it to check that
-          the count goes up when the animal walks, stays put when it rests, and resets at midnight.</p>
+        <Tips className="mt-1">Every step count the collar reported, oldest first (Zimbabwe time). Use it to check that the count goes up when the animal walks, stays put when it rests, and resets at midnight.</Tips>
         {!d ? <p className="mt-4 text-sm text-gray-500">Loading…</p> : (
           <>
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
@@ -265,8 +265,8 @@ Its positions, messages and settings are deleted too, `
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={() => setBle(false)}>
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6" onMouseDown={e => e.stopPropagation()} role="dialog" aria-label="Bluetooth console">
             <h3 className="text-lg font-bold text-gray-900">Bluetooth console</h3>
-            <p className="text-xs text-gray-600 mt-1 mb-3">Talk to any GA5067 directly: read its settings, turn on its log, or send a single AT command.
-              Hold the magnet 5–10 s until the green light flashes, then connect within a minute. To set up a new collar, use its <i>Connect it</i> sheet instead.</p>
+            <Tips className="mt-1 mb-2">Talk to any GA5067 directly: read its settings, turn on its log, or send a single AT command.</Tips>
+            <p className="text-xs text-gray-600 mb-3">Hold the magnet 5–10 s until the green light flashes, then connect within a minute. To set up a new collar, use its <i>Connect it</i> sheet instead.</p>
             <BleConsole />
             <div className="text-right mt-4"><ActionButton onClick={() => setBle(false)}>Close</ActionButton></div>
           </div>

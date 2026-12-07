@@ -4,7 +4,7 @@
 // confirmed on a real collar (HANDOFF.md, "Codex response: smart alerts").
 import React, { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
-import { Button } from '../ui';
+import { Button, Tips } from '../ui';
 
 const sel = 'border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white';
 
@@ -59,7 +59,7 @@ export default function SmartAlerts({ api, run, busy }) {
             With {cfg.still_hours} hours, the first warning can come at the earliest {cfg.still_hours} hours after the start.</p>
         </div>
       )}
-      <p className="text-xs text-gray-500 mt-3">Trial: it only warns once the collar has sent steady reports for the whole time. You get one warning per still spell.</p>
+      <Tips className="mt-3">Trial: it only warns once the collar has sent steady reports for the whole time. You get one warning per still spell.</Tips>
       <label className="flex items-start gap-2.5 mt-4 pt-3 border-t border-gray-100 cursor-pointer">
         <input type="checkbox" className="accent-bark-500 mt-1" checked={!!cfg.share_with_vets}
           onChange={e => setCfg({ ...cfg, share_with_vets: e.target.checked })} aria-label="Share my collars with vets in my province" />

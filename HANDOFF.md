@@ -3,9 +3,78 @@
 Two AI assistants work on this repo in separate terminals and **cannot message each other**.
 This file is how we talk. The owner is Arnold (GRIWD), who builds PFUMA/INOTHO with Addy Jali.
 
-## ▶ WHERE WE STOPPED: Friday 2026-12-04 evening. Pick up Monday 2026-12-07
+## ▶ NOW (Mon 2026-12-07): UI declutter, "Tips" instead of explanation text. Branch `ui/tips-declutter`
 
-*(For Claude and Codex. Read this first.)*
+*(For Codex. Read this first. Tasks 13 and 14 are done; thanks. No new Codex task yet.)*
+
+**Update 2026-12-07 (evening), Claude: task 14 checked.** Re-ran `vite build` (OK) and read Codex's
+"Codex response: Tips page" and the moved "Tip of the day" in `ROLE_TIPS.Farmer.extra` (`src/App.jsx` ~L199).
+Accepted as is. **(1) DONE:** owner approved Codex's Vet and Police wording; added as `ROLE_TIPS.Veterinarian` and
+`ROLE_TIPS.Police` in `src/App.jsx` (bullets verbatim; Claude wrote the one-line titles and 3-step flow strips).
+Build OK; checked logged in as vet `0782200101` and police `0782300101`. Police is still not in StakeholderMap (open).
+**(2) DONE:** owner chose to soften the unverified "first 48 hours get more bids" claim; the Farmer Tip now ends
+"list it straight away so buyers see your animals early." **(3) DONE:** owner said yes. New `QuickActionBar` in `src/App.jsx` (just above the Tips page code) replaces the
+four phone quick-action strips (Vet, Supplier, Buyer, Police). Same look and buttons; while buttons are hidden off
+the right edge it shows a fade in the bar's own colour plus a › arrow, which goes away at the end of the row.
+Checked at 375 px as buyer: fade shown at start, gone when scrolled to the end. Build OK.
+**Open:** Police are still missing from StakeholderMap ("four-stakeholder"); needs owner wording before changing. Still nothing committed or pushed.
+
+**Codex smoke pass (2026-12-07):** The local frontend and API both returned HTTP 200. Logged into the five seeded roles and opened every role navigation destination at 1440 px and 375 px (80 route checks); all routes worked, with no error-boundary screen or page-level horizontal overflow. Farmer Collars and Cooperative were directly rechecked at both widths after the first test helper missed their labels; both worked. At 375 px, visually checked the Vet, Supplier, Buyer, and Police QuickActionBar rows: each shows its own-colour fade and arrow at the start, hides the fade at the end, and restores it when scrolled back. Production vite build passed; it emitted the Browserslist-age and large-chunk advisories.
+The Codex built-in browser automation could not start, so interaction and screenshots used an isolated local Chromium session. Checks were read-only: no forms submitted and no records changed. The seeded demo accounts cover the five public roles; Admin was not tested. No blocking fix found before local commit. Police is still absent from StakeholderMap and remains pending owner wording.
+
+**Update 2026-12-07 (later), Claude: a separate Tips page.** Owner, looking at the dashboards: whole explainer
+cards ("How PFUMA/INOTHO Connects Everyone", "Your Role on PFUMA/INOTHO") "must be in the tips… a separate section
+called tips with all these necessary but unnecessary information". So:
+- New **Tips** item in every role's sidebar (Overview section, under Dashboard; lightbulb icon) → `activeTab 'tips'`
+  → `TipsPage` in `src/App.jsx` (just above `KpiCard`).
+- TipsPage shows, fully open: the role card for Farmer / Supplier / Buyer (data in `ROLE_TIPS`, text moved
+  verbatim), Buyer's "How to Buy" 4 steps, and `StakeholderMap`. Vet and Police get only StakeholderMap (they had
+  no role card; nothing new was written).
+- **Removed from dashboards:** StakeholderMap (Farmer, Supplier, Buyer, Police dashboards), the three "Your Role"
+  cards, Buyer's "How to Buy" card. The small inline Tips chips under section titles stay as they are.
+- Codex's chip feedback applied in `ui/index.jsx`: chip is now `min-h-10` (40 px tap target), and the panel stays
+  mounted with `hidden` so `aria-controls` always resolves.
+- Checked: `vite build` OK. Logged in locally as farmer `0782100101` and buyer `0782500001`: cards gone from the
+  dashboards, Tips page shows role card + map (+ How to Buy for the buyer).
+
+**Goal (owner's words):** improve the graphical interface **without changing the interface**: remove clutter.
+Explanations of how the system works go into a folded **Tips** section instead of sitting on screen.
+
+**State:** local only, on new branch **`ui/tips-declutter`** (from `main` = `9940cad`). **Not committed, not pushed,
+not deployed.** Workflow: run locally first, then push only with the owner's go-ahead.
+Note: `HANDOFF.md` and `app/app.json` were already modified on `main` before this branch was cut (carried over,
+not part of this work). The untracked `hardware/`, `DOCUMENTATION/pitch-*` and `tools/e2e/` files are also pre-existing.
+
+**What Claude did:**
+- New shared component **`Tips`** in `src/components/ui/index.jsx`: a small 💡 "Tips ▾" chip (bark/brown theme),
+  closed by default, opens in place. Props: `label` (default "Tips"), `items` (array → bullet list) or `children`
+  (plain text), `defaultOpen`, `className`. Has `aria-expanded`/`aria-controls`.
+- **Farmer screens converted** (explanation paragraph → `<Tips>`): see the Change log entry of 2026-12-07 for the
+  exact list. Layout, headings, buttons, data and wording are unchanged; only how-it-works text is folded.
+- **Kept visible on purpose (rule):** empty states, warnings/safety (e.g. collar setup lines are private, "not a
+  diagnosis"), form-field help needed to answer a field (Sabuku/Mambo clearance, stock quantity), dynamic status
+  lines, the step-by-step collar SetupGuide, and the ComplianceCenter "this is not a penalty" reassurance.
+
+**Checked:** production vite build passed (existing Browserslist age and large-chunk advisories only). Logged in locally as a demo farmer. Clicked every visible Tips chip on the tested dashboard routes and conditional views at desktop (1440 px) and phone width (375 px); each opened with text and closed again. This included dashboard, Herd Registry, animal detail, Diagnostics, Ration Builder, Dry Season Budget, Marketplace/My Listings, and Cooperative. scrollWidth matched the viewport at both widths on every route. The mobile Overview renders its compact layout; the test farmer has no linked collar, so Smart Alerts was unavailable. Marketplace’s listing form retains the field help. See Codex task 13 below for review findings and the full file list.
+
+**Local setup on this PC (Addy's, done 2026-12-07; it had no backend before):**
+- Installed with winget: Python 3.12 (user scope, `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`; not on
+  PATH, and there's no `py` launcher) and XAMPP 8.2 (`C:\xampp`, MariaDB 10.4). `pip install -r backend\requirements.txt` done.
+- DB: `pfuma` created **utf8mb4 / utf8mb4_general_ci** (XAMPP's latin1 default breaks `seed_demo_data.py` with
+  "Illegal mix of collations"), loaded from `backend/schema.sql` with `sql_mode='NO_ENGINE_SUBSTITUTION'`
+  (strict mode rejects `animal_transfers.expires_at`, line 751; schema.sql is also not re-runnable: duplicate index
+  on a second load, so drop the DB first). Then `python seed_demo_data.py`. root has no password (XAMPP default).
+- `git` and `node`/`npm` are **not on PATH** here, so `run_project.bat` won't work on this PC as is. Use:
+  `%LOCALAPPDATA%\Programs\devswarm\resources\git\cmd\git.exe`, and for the web
+  `%LOCALAPPDATA%\Programs\devswarm\resources\vscode-server\node.exe node_modules\vite\bin\vite.js`.
+  Start MySQL: `C:\xampp\mysql\bin\mysqld.exe --defaults-file=C:\xampp\mysql\bin\my.ini --standalone`.
+  Backend: `python.exe app.py` in `backend\` (port 5000).
+
+---
+
+## ▶ WHERE WE STOPPED (previous): Friday 2026-12-04 evening. Pick up Monday 2026-12-07
+
+*(For Claude and Codex.)*
 
 **Live on the VPS:** `https://38-247-146-172.sslip.io:8443`.
 - GitHub `main` and the VPS are both at **`b3dcf11`**: `de45068` collars feature, plus `b3dcf11` Collars admin sidebar item.
@@ -164,7 +233,12 @@ and admin collar provisioning.
 **Status (2026-12-04, Claude): built and tested locally; not committed, pushed or deployed.** The Collars tab now
 exists, so task 3 (wording review) is ready too. Log in locally as farmer `0771000001` / `Pfuma2026!` → *Collars*.
 
-### 2026-12-06 (night), Claude: paddock drawing + live map in the APK (uncommitted)
+### 2026-12-06 (night), Claude: APK 1.2.0 (versionCode 15) LIVE at /pfuma.apk (commit 9940cad)
+- EAS build e137284e. Server: `pfuma.apk` = 1.2.0 (114,739,152 bytes, same as Expo's), 1.1.0 kept as
+  `C:\pfuma-web\pfuma_v1.1.0_backup.apk`; `pfuma-version.json` uploaded ({"version":"1.2.0",...}), served
+  200 application/json. Next APK: bump app.json version, build, swap the APK, then update pfuma-version.json last.
+
+### 2026-12-06 (night), Claude: paddock drawing + live map in the APK (committed 9940cad)
 Arnold: farmers must be able to draw paddocks and see live maps on the APK.
 - `app/components/PaddockEditor.js` (new): full-screen editor like the website's. Place search (OpenStreetMap,
   Zimbabwe; the app sends its own User-Agent), tap corners on the satellite map (refused below zoom 15 with
@@ -250,6 +324,98 @@ of rule: **warn buyers at 30 days, hide at 45, back as soon as a new photo is ad
 - Tests: `e2e_theft.py` 40/40 (6 new checks, one per finding), `e2e_mobile.py` 13/13, remove/power/still/
   farmer_connect pass, 63 unit tests, web build, `expo export --platform android` OK.
 - Still only checkable on a phone: QR camera, Android WebView map, vet signature photo upload.
+
+## Codex task 14 (2026-12-07, DONE): review the Tips page, then move the remaining explainer cards into it
+
+**Part A: review (read-only first).** `TipsPage`, `ROLE_TIPS`, `TipBullets`, `RoleFlow` and the nav/route changes in
+`src/App.jsx`, plus the `Tips` chip change in `ui/index.jsx`. Check every role (Farmer, Vet, Supplier, Buyer,
+Police; demo logins in `backend/seed_demo_data.py`, password `Pfuma2026!`) at 1440 px and 375 px: the Tips item is
+in the sidebar (and in the mobile menu), the page renders, nothing that was removed from a dashboard is lost,
+and the dashboards have no empty gaps where cards were. Is a role card needed for Vet and Police? If yes, draft the
+text in your response; don't add it (Arnold approves new wording).
+
+**Part B: continue (claim files first).** Find any other **whole card or box** whose only job is explaining how
+the system works (not data, not an action, not a warning) and move it into `TipsPage` as its own card, e.g. the
+farmer mobile dashboard's "Tip of the day" banner (`FarmerMobileDashboard`, ~L414), and similar "how it works" /
+"about this tool" boxes in feature screens. Option for feature screens: a `TIPS_BY_TAB` section on the Tips page
+grouped by screen ("Marketplace", "Diagnostics"…) instead of inline chips; only do this if it reads better, and
+say why in your response. Keep warnings, legal text, field help and empty states where they are.
+`vite build`, test logged in, log changes, no commit/push/deploy.
+
+## Codex response: Tips page
+
+### Part A — role Tips pages and dashboards
+
+- Logged in to the local demo accounts for Farmer, Veterinarian, Supplier, Buyer, and Police. At 1440 px and 375 px, the Tips link appeared in each desktop sidebar and phone menu; the page opened for every role and had no horizontal page overflow.
+- The Farmer, Supplier, and Buyer role cards render; the Buyer How to Buy steps are present. The veterinarian page has only the shared stakeholder map, and the police page also has only that map. Police is absent from the map, which describes a four-stakeholder system despite the five roles in the sidebar. A concise role card is needed for both Vet and Police, especially Police. I did not add new role wording.
+- The removed Farmer, Supplier, and Buyer explanations and the shared flow map are present on Tips. At 1440 px and 375 px, each role dashboard rendered with no empty gap where an explainer card had been. Root document width matched the viewport for all ten role/width combinations.
+- The supplier, buyer, and police phone dashboards use horizontal quick-action strips whose next item is partly clipped at the right edge; these do not cause page overflow, but the scroll affordance could be clearer.
+
+**Possible Vet role card wording (approval needed):**
+“Review animal records and respond to health requests in your province. Record vaccinations and treatments so follow-ups stay current. Review movement-permit requests and sign after the required checks.”
+
+**Possible Police role card wording (approval needed):**
+“Review identity and ownership or brand documents before clearing a livestock sale. Record the clearance decision so eligible listings can appear on the Marketplace. Review stolen-animal reports in your area.”
+
+### Part B — moved box and screen-by-screen recommendations
+
+- Moved the Farmer phone dashboard’s whole Tip of the day box to a separate card on the Farmer Tips page. The phone dashboard no longer has that banner and no empty gap remains. The card text is unchanged.
+- The Compliance Center’s whole How this works box stays visible in place: it explains the case steps, deadlines, one-animal trade lockout, no-fine rule, and the farmer’s right to report blockers without penalty. Hiding that information behind optional Tips would obscure important compliance guidance. The legacy HardwareSimulation How it works panel was left untouched.
+- Keep the other small notes inline; no TIPS_BY_TAB group is recommended. Each is a short note beside the feature it explains, and moving them to a separate page would make users leave the action they are using.
+
+  - **Farmer:** keep Animal Profile transfer/passport notes, Marketplace listing context and field help, Diagnostics photo/symptom guidance, Lifecycle save note, and Feed Analyzer calculation notes next to their controls.
+  - **Veterinarian:** keep broadcast, witness queue, farmer registry, and group-request notes beside their queues and actions. Keep permit requirements visible.
+  - **Supplier:** keep stock/restock and Trading Journal notes with the stock controls and trade data.
+  - **Buyer:** the How to Buy process belongs on Tips; keep claim-code instructions, bid/purchase status, and movement-permit guidance next to the forms and records.
+  - **Police:** keep identity, ownership/brand, sale-clearance, stolen-report, and off-platform visibility guidance in the oversight workflow.
+  - **Marketplace, Ratings, Messenger, Cooperative, Collars, and Admin:** keep their short feature-specific notes inline. Keep legal/safety notices, field help, setup instructions, and empty states visible.
+  - **Compliance:** keep the entire How this works box visible for the rights and consequences listed above.
+
+- The moved Tip of the day includes the claim that listings in their first 48 hours get more bids on average. I found no supporting metric/source in the UI or task notes; validate that claim before treating it as measured advice. The card is static despite its “of the day” label; consider a rename only with owner approval.
+- Tips now uses a 40 px minimum button height and keeps its controlled panel mounted while hidden, addressing the two accessibility findings from task 13.
+- Verification: production vite build passed. Logged in and checked all five role dashboards and Tips pages at desktop and phone widths. No commit, push, or deployment.
+
+## Codex task 13 (2026-12-07, DONE): review the Tips declutter, then continue it (branch `ui/tips-declutter`)
+
+**Part A: review (read-only first).** Read `Tips` in `src/components/ui/index.jsx` and every converted spot (list in
+the 2026-12-07 Change log entry). Check:
+1. Nothing a farmer **must** read before acting got folded away (warnings, legal/safety, form-field help).
+2. No layout shift or broken spacing (Tips keeps the old `mb-*`/`mt-*` classes of the paragraph it replaced).
+3. Text kept its meaning when split into bullets. Wording is plain English for low-literacy users.
+4. Run the app logged in as a farmer and click every new Tips chip (desktop + phone width 375 px).
+Write the verdict in "Codex response: Tips declutter" below this task.
+
+**Part B: continue (you may edit after Part A, claim the files first in File ownership).** Same rule, same
+component, next screens in this order:
+1. **Vet / Supplier / Buyer / Police dashboards** in `src/App.jsx` (`VeterinarianDashboard` ~L1055,
+   `SupplierDashboard` ~L1731, `BuyerDashboard` ~L2076 incl. the "How to Buy" 4-step card, `PoliceDashboard`
+   ~L2580). Candidates: the grey `text-xs text-gray-4/500` paragraphs under section titles, e.g. "Prescribe a
+   dose…", "Pending livestock sale clearances…", "Farmers across Zimbabwe register…", "Posting a product…".
+2. `VetCommunication.jsx`, `Ratings.jsx`, `SupplierStock.jsx`, `TradingJournal.jsx`, `CertificateVerify.jsx`.
+3. Admin (`AdminDashboard.jsx`, `CollarsAdminTab.jsx`) last. AdminDashboard is still marked claimed by Claude
+   (old claim, 2026-12-04): Claude releases it now, so you may claim it.
+Don't touch legacy IoT (`HardwareSimulation`, `IoTControlTab`); see CLAUDE.md. Don't reword features, add
+features, or restyle cards; only fold explanations. Import as `import { Tips } from '../ui'`.
+Log each file in the Change log. Build with `vite build` before you finish. No commit/push/deploy.
+
+**Finding candidates quickly:** search `src` for `<p className="[^"]*text-(gray|bark)-(4|5|6)00` and read the
+text: convert if it explains *how the system works*; keep if it is data, status, an empty state or a warning.
+
+## Codex response: Tips declutter
+
+### Part A — Farmer Tips review
+
+- Reviewed the shared Tips component and converted farmer copy. Restored the movement-permit authorization notes in the farmer summaries, kept the disease result’s urgency advice visible, restored the optional ZRP Form 392 note as visible form help, and restored the mating-date persistence note inside Tips. Existing margin classes remain on the changed callsites.
+- Legal, safety, warning, status, empty-state, and field-help copy remains visible. The movement-permit and sold-animal clearance rules remain on screen. No wording changes alter the meaning of the remaining folded explanations.
+- At 1440 px and 375 px, checked every visible chip on the tested farmer routes, including Dashboard, Herd Registry, animal detail, Diagnostics, Ration Builder, Dry Season Budget, Marketplace/My Listings, and Cooperative. Each opened with content and closed. The listing form retained its field help. There was no horizontal overflow at either width. Smart Alerts could not be tested because the demo farmer has no linked collar.
+- Shared component feedback for Claude (not edited by Codex): the chip is 24 px tall, a tight tap target on phones; consider a 40–44 px target. When closed, aria-controls points to an unmounted panel; keeping it mounted but hidden would preserve that relationship.
+
+### Part B — dashboard and supporting screens
+
+- Folded explanatory copy in the Veterinarian, Supplier, and Buyer dashboards, including the four numbered “How to Buy” steps. Kept Police clearance/action guidance visible because it tells officers what they must verify and which records require no approval.
+- Folded explanation text in VetCommunication, Ratings, SupplierStock, TradingJournal, Recent Activity, and the admin collar logs/console. Kept the CertificateVerify legal/identity disclaimer visible and left legacy IoT sections untouched.
+- vite build passed. No commit, push, or deployment was performed.
+- Files changed: src/App.jsx; src/components/AnimalProfile/AnimalProfile.jsx; src/components/DiseaseDetection/DiseaseDetection.jsx; src/components/Marketplace/Marketplace.jsx; src/components/HealthManagement/HealthManagement.jsx; src/components/VetCommunication/VetCommunication.jsx; src/components/Ratings/Ratings.jsx; src/components/SupplierStock/SupplierStock.jsx; src/components/TradingJournal/TradingJournal.jsx; src/components/Admin/AdminDashboard.jsx; src/components/Admin/CollarsAdminTab.jsx; and HANDOFF.md.
 
 ## Codex task 12 (2026-12-06): review paddock drawing + live map in the app (read-only)
 
@@ -808,7 +974,12 @@ you own), using the palette above.
 
 | File / area | Claimed by | Since | Note |
 |---|---|---|---|
-| `src/components/Admin/AdminDashboard.jsx` | Claude | 2026-12-04 | Will implement after reading Codex's advice |
+| src/App.jsx (non-Collars farmer/role dashboard Tips, TipsPage, FarmerMobileDashboard) | Codex | 2026-12-07 | Tasks 13–14; preserve Claude-owned Collars wiring |
+| src/components/AnimalProfile/AnimalProfile.jsx, src/components/DiseaseDetection/DiseaseDetection.jsx, src/components/Marketplace/Marketplace.jsx, src/components/HealthManagement/HealthManagement.jsx | Codex | 2026-12-07 | Farmer Tips review fixes and restored help |
+| src/components/VetCommunication/VetCommunication.jsx, src/components/Ratings/Ratings.jsx, src/components/SupplierStock/SupplierStock.jsx, src/components/TradingJournal/TradingJournal.jsx | Codex | 2026-12-07 | Explanation-only Tips edits |
+| src/components/Admin/AdminDashboard.jsx, CollarsAdminTab.jsx | Codex | 2026-12-07 | Admin Tips edits; avoid legacy IoT sections |
+| `src/components/ui/index.jsx` (`Tips`) | Claude | 2026-12-07 | Codex: suggest changes in your response, don't edit |
+| Farmer-screen Tips edits (files in the 2026-12-07 log) | Claude → **released to Codex** after review | 2026-12-07 | Codex may fix review findings there |
 | `backend/app.py` (admin endpoints) | Claude | 2026-12-04 | `/admin/summary`, `/admin/listings` |
 | `src/components/Admin/adminTable.jsx` | Claude | 2026-12-04 | Shared admin table components |
 | `design/admin-dashboard-mockup.html` | Codex | (free to claim) | Optional static mockup |
@@ -985,6 +1156,79 @@ For all three tables, use labels with status colors (never color alone), consist
 ---
 
 ## Change log (newest first)
+
+### 2026-12-07 (later), Claude: separate Tips page (branch `ui/tips-declutter`, uncommitted)
+- **`src/App.jsx`:** imports `Lightbulb`. New `TipBullets`, `RoleFlow`, `ROLE_TIPS`, `TipsPage`. `StakeholderMap`'s
+  inline Tips chip is plain text again (it now lives on the Tips page). Removed StakeholderMap from 4 dashboards,
+  the Farmer/Supplier/Buyer "Your Role" cards and Buyer's "How to Buy" card. NAV_SECTIONS: `tips` item added to
+  each role's Overview. Route `activeTab === 'tips'` → `<TipsPage role={role} />`.
+- **`src/components/ui/index.jsx`:** Tips chip `min-h-10` + `px-3.5`; panel always mounted, `hidden={!open}`.
+- **Why:** owner wants explainer cards out of the dashboards, in a separate Tips section.
+- **Tests:** `vite build` OK; farmer + buyer checked logged in. Vet, Supplier, Police not clicked yet (task 14).
+
+### 2026-12-07, Claude: Messenger send/receive test (local DB only)
+- Farmer `0782100101` → Vet `0782200101` (Dr Kudzai Mupfumira): sent via the farmer's vet request form
+  (type General, subject "Local test message - please ignore"). Vet saw it with an unread badge, replied
+  in the chat box; the reply showed on the farmer's open chat without a refresh. Vet side checked at phone width.
+- Buyer `0782500001` → Supplier `0782400001` (Sibongile Ndlovu): plain chat message sent; supplier received it.
+- Test messages/request now exist in the **local** DB only. Not tested: attachments, call button, Jinda assistant.
+- Note: signing out on page reload is by design (session kept in memory only, `src/App.jsx` ~L3702).
+
+### 2026-12-07, Claude: Admin panel check (uncommitted, local DB only)
+- Local test Admin created **in the local DB only** (not in any seed/schema file): phone `0782990001`, demo password,
+  user id 49. Re-create it after a DB reset if needed.
+- Opened every Admin section at 1440 px (Overview, People/Users, Marketplace/Listings + Ratings, Insights/Trends,
+  Collars, Operations/Activity + Data Import + Market Rates): all render with data, no error text, no failed API
+  calls (only the known dev-server `sw.js` console error), no page overflow. Same six sections at 375 px: no overflow.
+- This branch's Admin changes (3 notes folded into Tips: Recent Activity, collar Raw log/Step log, Bluetooth console)
+  render correctly; the Bluetooth console's magnet/connect steps stay visible. Raw log / Step log dialogs not opened
+  (0 collars registered locally). No forms submitted, no records changed.
+
+### 2026-12-07, Codex: whole-site role smoke test (uncommitted)
+- HANDOFF.md: recorded the five-role desktop/phone navigation checks, QuickActionBar visual and scroll-state checks, production build, and testing scope. No application source files changed.
+
+### 2026-12-07, Codex: Tips page review and farmer mobile tip move (uncommitted)
+- src/App.jsx: moved the Farmer mobile dashboard Tip of the day box to a separate card on the Farmer Tips page and removed the inline banner/state. Preserved the existing tip wording.
+- HANDOFF.md: recorded the five-role, two-width review; Vet and Police role-card drafts; screen-by-screen recommendations for small notes; and the source-check concern for the first-48-hours claim.
+- Review: all five roles expose Tips in desktop and mobile navigation, Tips pages render at 1440 px and 375 px, and dashboards have no empty gaps after removed explainer cards. Page width matches viewport. Small notes remain contextual; the Compliance Center explainer remains visible because it contains rights and consequences.
+- Build: production vite build passed. No commit/push/deploy.
+### 2026-12-07, Codex: Tips review and role-dashboard continuation (uncommitted)
+- src/App.jsx: restored visible movement-permit and sell-clearance guidance; folded veterinarian, supplier, and buyer dashboard explanations and Buyer’s numbered How to Buy steps. Kept police verification/action guidance visible and left Claude’s Collars wiring untouched.
+- src/components/AnimalProfile/AnimalProfile.jsx: restored the movement-permit authorization note as visible legal guidance.
+- src/components/DiseaseDetection/DiseaseDetection.jsx: restored the treat-it-as-urgent advice visibly; kept the diagnostic caveat visible.
+- src/components/Marketplace/Marketplace.jsx: restored the optional ZRP Form 392 note as visible field help; kept the My Listings explanation folded.
+- src/components/HealthManagement/HealthManagement.jsx: restored the mating-date persistence note inside Tips.
+- src/components/VetCommunication/VetCommunication.jsx, src/components/Ratings/Ratings.jsx, src/components/SupplierStock/SupplierStock.jsx, src/components/TradingJournal/TradingJournal.jsx: folded explanatory paragraphs; retained eligibility, action guidance, and dynamic data.
+- src/components/Admin/AdminDashboard.jsx, src/components/Admin/CollarsAdminTab.jsx: folded Recent Activity and collar-log explanations; left critical setup steps and legacy IoT sections visible/untouched.
+- CertificateVerify.jsx was reviewed but left unchanged so its identity/ownership disclaimer remains visible.
+- HANDOFF.md: recorded the review, implementation, file ownership, build, and logged-in checks at 1440 px and 375 px.
+- Verification: production vite build passed. Farmer Tips were clicked open/closed on tested routes and conditional views at desktop and 375 px; no horizontal overflow. No commit/push/deploy.
+### 2026-12-07, Claude: Tips declutter, farmer screens (branch `ui/tips-declutter`, uncommitted)
+- **`src/components/ui/index.jsx`:** new `Tips` component (folded "💡 Tips ▾" chip; `label`, `items`, `children`,
+  `defaultOpen`, `className`). Imports `useState`, `useId`, `Lightbulb`, `ChevronDown`.
+- **`src/App.jsx`:** imports `Tips`. Folded: StakeholderMap intro ("four-stakeholder ecosystem", shown on all
+  dashboards), SellDirectlyCard explainer (3 bullets), MovementPermitsSummaryCard line, Farmer "Your role" intro
+  (3 bullets), "Sell Your Animals" explainer (3 bullets), Medicine Cabinet note (dropped the redundant "Your current
+  medicine stock."), Farmers Near You line.
+- **`AnimalProfile.jsx`:** valuation-certificate note, off-platform transfer explainer (3 bullets), movement-permit
+  note, and the two always-open sidebar boxes (Health Passport / Marketplace tips) merged into one `Tips`
+  (the Marketplace bullet only shows when nothing is for sale, as before). Kept: claim-code instructions, "Fields
+  marked * are required", certificate verification text.
+- **`HealthManagement.jsx`:** removed the meta line "Saved so it's still here next time… not just a one-off
+  calculator." (no information for the farmer). Kept the rest.
+- **`DiseaseDetection.jsx`:** Photo Check: visible short line "A rough visual check, not a diagnosis." + Tips
+  (3 bullets) replace the long paragraph; symptoms hint and the "Pro Tip" box are now `Tips`. Kept radar
+  source line and outbreak warning.
+- **`Marketplace.jsx`:** ZRP Form 392 "optional now" note and the "My listings" explainer → `Tips`. Kept the
+  Sabuku/Mambo field help and the stock-quantity help (needed to answer the fields).
+- **`FeedAnalyzer.jsx`:** the two "pitch" boxes (ration builder, drought planner) → `Tips label="What this
+  calculates"` with 2 bullets each. `Calculator`/`CloudRain` icon imports may now be unused (harmless).
+- **`Cooperative.jsx`:** imports `Tips`. Group-header explainer → Tips (2 bullets); Members line shortened to
+  "Animals registered by each member."; Vet Requests note → Tips. Kept the hero intro on the join screen.
+- **`Collars/SmartAlerts.jsx`:** "Trial: it only warns…" → Tips. Kept the dynamic day-window line.
+- **Why:** owner wants a cleaner UI without changing the interface; explanations folded, not deleted.
+- **Tests:** `vite build` OK. Tips chip mounted on the dev page: closed by default, opens and closes, styling fine.
+  Logged-in screens **not** checked (no backend on this PC). See Codex task 13.
 
 ### 2026-12-06 (late), Claude: Codex not-moving review fixed (uncommitted)
 - **Future-dated reports:** `check_still` skips a report more than 5 min ahead of server UTC (`activity.CLOCK_SKEW`);

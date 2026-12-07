@@ -11,7 +11,7 @@ import { RatingBadge, TrustProfileModal } from '../Ratings/Ratings';
 import Lightbox from '../Lightbox';
 import PhotoFreshness from './PhotoFreshness';
 import SignaturePad from '../SignaturePad';
-import { Hero, Button } from '../ui';
+import { Hero, Button, Tips } from '../ui';
 import { photo } from '../../theme/imagery';
 
 const CATEGORIES = [
@@ -601,9 +601,9 @@ const Marketplace = ({ currentUser, animals = [], onListAnimal, presetAnimalId, 
         </div>
       )}
       {viewMode === 'mine' && (
-        <p className="text-xs text-gray-400 font-medium -mt-3">
+        <Tips className="-mt-3">
           Everything you've posted, at every stage — pending clearance, live, sold, or withdrawn. Only you see this view.
-        </p>
+        </Tips>
       )}
 
       {/* Search + category filter */}
