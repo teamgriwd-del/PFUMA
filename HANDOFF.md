@@ -1166,6 +1166,10 @@ For all three tables, use labels with status colors (never color alone), consist
 - **Why:** owner wants explainer cards out of the dashboards, in a separate Tips section.
 - **Tests:** `vite build` OK; farmer + buyer checked logged in. Vet, Supplier, Police not clicked yet (task 14).
 
+### 2026-12-07, Claude: local commit 5019ac2 on `ui/tips-declutter`
+- Committed all `src/` Tips work + HANDOFF.md (owner said yes). **Not pushed.** Left out on purpose:
+  `app/app.json` (pre-existing change) and untracked `tools/e2e/`, `hardware/`, `DOCUMENTATION/pitch-*`.
+
 ### 2026-12-07, Claude: Messenger send/receive test (local DB only)
 - Farmer `0782100101` → Vet `0782200101` (Dr Kudzai Mupfumira): sent via the farmer's vet request form
   (type General, subject "Local test message - please ignore"). Vet saw it with an unread badge, replied
