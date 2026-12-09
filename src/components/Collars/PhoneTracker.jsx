@@ -18,7 +18,8 @@ const metres = (a, b) => {
 
 const ZONE_TEXT = { in: 'Inside the paddock', edge: 'At the fence line', out: 'OUTSIDE the paddock' };
 
-export default function PhoneTracker({ collar, api, onClose }) {
+export default function PhoneTracker({ collar, api, paddocks = [], onClose }) {
+  const [paddockId, setPaddockId] = useState(collar.paddock_id || '');
   const [on, setOn] = useState(false);
   const [fix, setFix] = useState(null);        // last GPS reading from the phone
   const [reply, setReply] = useState(null);    // last answer from PFUMA
@@ -32,6 +33,14 @@ export default function PhoneTracker({ collar, api, onClose }) {
   const battery = useRef(null);
 
   const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
+
+  const switchPaddock = async (id) => {
+    try {
+      await api('PATCH', `/collars/${collar.id}`, { paddock_id: id || null });
+      setPaddockId(id); setReply(null);
+      last.current = { t: 0, pos: null };   // send the next reading straight away
+    } catch (e) { setErr(e.message); }
+  };
 
   useEffect(() => {
     navigator.getBattery?.().then(b => { battery.current = b; }).catch(() => {});
@@ -141,8 +150,21 @@ export default function PhoneTracker({ collar, api, onClose }) {
             <dd className="font-semibold">{on ? (awake ? 'Yes' : 'No: keep it on yourself') : '—'}</dd></div>
         </dl>
 
+        {reply?.inside_other && (
+          <div className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 mb-3" data-testid="inside-other">
+            You are inside <b>{reply.inside_other.name}</b>, but this tracker checks a different paddock.
+            <button className="ml-1 font-bold underline" onClick={() => switchPaddock(reply.inside_other.id)}>Use {reply.inside_other.name}</button>
+          </div>
+        )}
+        <label className="block text-sm mb-3">
+          <span className="text-xs text-gray-500">Paddock it checks</span>
+          <select className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 bg-white" value={paddockId}
+            onChange={e => switchPaddock(e.target.value ? +e.target.value : '')} data-testid="tracker-panel-paddock">
+            <option value="">None (no warnings)</option>
+            {paddocks.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
         {err && <p className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2 mb-3" role="alert">{err}</p>}
-        {!collar.paddock_id && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">Choose a paddock for this tracker in Settings, or there's no fence to check against.</p>}
 
         {on
           ? <Button className="w-full" variant="secondary" icon={Square} onClick={stop}>Stop tracking</Button>

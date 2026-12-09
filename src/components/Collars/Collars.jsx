@@ -126,6 +126,7 @@ export default function Collars({ currentUser, animals = [] }) {
   const [placeQ, setPlaceQ] = useState('');
   const [alertFilter, setAlertFilter] = useState('all');
   const [phone, setPhone] = useState(null);         // phone tracker being run on this device
+  const [newTracker, setNewTracker] = useState(null); // { animal_id, paddock_id }: the "Add a PFUMA tracker" form
 
   const api = useCallback(async (method, path, body) => {
     const res = await fetch(`${API}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -235,8 +236,12 @@ export default function Collars({ currentUser, animals = [] }) {
     setView('live');
   }, 'Demo collar added. Tap it, then press "Walk" to watch it move.');
 
-  const addPhone = () => run(async () => {
-    const r = await api('POST', '/collars/phone', {});
+  const addPhone = () => setNewTracker({ animal_id: '', paddock_id: paddocks[0]?.id || '' });
+  const saveTracker = () => run(async () => {
+    const r = await api('POST', '/collars/phone', {
+      animal_id: newTracker.animal_id || null, paddock_id: newTracker.paddock_id || null,
+    });
+    setNewTracker(null);
     setSelectedId(r.collar_id);
     setView('live');
   }, 'PFUMA tracker added. On the device you will carry, open it and press "Start PFUMA tracker".');
@@ -546,6 +551,24 @@ It stops showing on your map and you won't get its warnings. `
       )}
 
       {/* Collar settings */}
+      {newTracker && (
+        <Modal title="Add a PFUMA tracker" onClose={() => setNewTracker(null)}>
+          <Field label="Which animal is it tracking?" hint="Its name shows on the map and in the alerts. You can change this later in Settings.">
+            <select className={inputCls} value={newTracker.animal_id} onChange={e => setNewTracker({ ...newTracker, animal_id: e.target.value })} data-testid="tracker-animal">
+              <option value="">No animal yet</option>
+              {cattleFree.map(a => <option key={a.id} value={a.id}>{a.name}{a.tagId ? ` (${a.tagId})` : ''}</option>)}
+            </select>
+          </Field>
+          <Field label="Paddock it should stay in" hint="Pick the paddock the animal will be in. PFUMA warns you when it goes past this fence.">
+            <select className={inputCls} value={newTracker.paddock_id} onChange={e => setNewTracker({ ...newTracker, paddock_id: e.target.value })} data-testid="tracker-paddock">
+              <option value="">None (no warnings)</option>
+              {paddocks.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </Field>
+          <Button className="w-full" loading={busy} onClick={saveTracker} data-testid="tracker-save">Add tracker</Button>
+        </Modal>
+      )}
+
       {settings && (
         <Modal title={`${settings.display_name}: settings`} onClose={() => setSettings(null)}>
           <Field label="Animal wearing this collar">
@@ -560,11 +583,11 @@ It stops showing on your map and you won't get its warnings. `
               {paddocks.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
-          {!settings.is_demo && settings.paused && (
+          {!settings.is_demo && !settings.is_phone && settings.paused && (
             <p className="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 mb-4">This collar is paused.
               Resume tracking first (on the collar's card), then choose how often it reports.</p>
           )}
-          {!settings.is_demo && !settings.paused && (
+          {!settings.is_demo && !settings.is_phone && !settings.paused && (
             <Field label="How quickly do you want to know?" hint="Checking more often means faster warnings but a shorter battery life. Your new setting starts when the collar next sends an update.">
               <div className="space-y-2">
                 {Object.entries(presets).filter(([k, p]) => k !== 'demo' && !p.hidden).map(([k, p]) => (
@@ -582,7 +605,7 @@ It stops showing on your map and you won't get its warnings. `
             ['animal_id', 'paddock_id', 'preset'].forEach(k => { if (settings[k] !== original[k]) patch[k] = settings[k]; });
             if (await run(() => api('PATCH', `/collars/${settings.id}`, patch), 'Saved')) setSettings(null);
           }}>Save</Button>
-          <button className="w-full mt-4 text-sm font-semibold text-red-700 py-2" onClick={() => removeCollar(settings)}>{settings.is_demo ? 'Remove demo collar' : 'Remove collar from my farm'}</button>
+          <button className="w-full mt-4 text-sm font-semibold text-red-700 py-2" onClick={() => removeCollar(settings)}>{settings.is_demo ? 'Remove demo collar' : settings.is_phone ? 'Remove this PFUMA tracker' : 'Remove collar from my farm'}</button>
         </Modal>
       )}
 
@@ -592,7 +615,7 @@ It stops showing on your map and you won't get its warnings. `
           onClose={() => { setGuide(null); load(); }} />
       )}
 
-      {phone && <PhoneTracker collar={phone} api={api} onClose={() => { setPhone(null); load(); }} />}
+      {phone && <PhoneTracker collar={phone} api={api} paddocks={paddocks} onClose={() => { setPhone(null); load(); }} />}
 
       {toast && (
         <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[1100] bg-gray-900 text-white text-sm font-medium px-4 py-3 rounded-xl shadow-lg max-w-[92vw]">{toast}</div>

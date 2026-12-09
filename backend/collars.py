@@ -1007,7 +1007,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         """Raise the "gone quiet" alert the first time a farmer's collar list
         is opened after a collar stops calling in (no background job needed)."""
         for col in cols:
-            if (col['last_seen_at'] and not col['quiet_alerted_at'] and not col['is_demo']
+            # A PFUMA tracker only sends while its screen is open: stopping it isn't "gone quiet".
+            if (col['last_seen_at'] and not col['quiet_alerted_at'] and not col['is_demo'] and not is_phone(col)
                     and col['seen_s'] is not None and col['seen_s'] > quiet_after_s(col['preset'])):
                 name = _collar_name(c, col)
                 _event(c, create_notification, col, 'quiet', f"📵 {name}'s collar has gone quiet",
@@ -1332,15 +1333,22 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
             c.execute("SELECT id FROM collars WHERE animal_id=%s", (animal_id,))
             if c.fetchone():
                 db.close(); return jsonify({"error": "That animal already has a collar"}), 409
-        c.execute("SELECT id FROM paddocks WHERE owner_id=%s ORDER BY id LIMIT 1", (g.current_user['id'],))
-        pad = c.fetchone()
+        pad_id = d.get('paddock_id') or None
+        if pad_id:
+            c.execute("SELECT id FROM paddocks WHERE id=%s AND owner_id=%s", (pad_id, g.current_user['id']))
+            if not c.fetchone():
+                db.close(); return jsonify({"error": "Pick one of your own paddocks"}), 404
+        else:
+            c.execute("SELECT id FROM paddocks WHERE owner_id=%s ORDER BY id LIMIT 1", (g.current_user['id'],))
+            pad = c.fetchone()
+            pad_id = pad['id'] if pad else None
         serial = PHONE_PREFIX + secrets.token_hex(3).upper()
         label = (str(d.get('label') or '').strip() or 'PFUMA tracker')[:60]
         c.execute("""INSERT INTO collars (serial, model, token, claim_code, is_demo, owner_id, animal_id, paddock_id,
                                           label, preset, claimed_at, created_by)
                      VALUES (%s,'PFUMA tracker',%s,%s,FALSE,%s,%s,%s,%s,'demo',NOW(),%s)""",
                   (serial, secrets.token_urlsafe(24), _new_code(c), g.current_user['id'], animal_id,
-                   pad['id'] if pad else None, label, g.current_user['id']))
+                   pad_id, label, g.current_user['id']))
         cid = c.lastrowid
         db.commit(); db.close()
         return jsonify({"message": "PFUMA tracker added", "collar_id": cid, "serial": serial}), 201
@@ -1387,10 +1395,22 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         process_body(c, create_notification, col, frame)  # the same path a collar's bytes take
         c.execute("SELECT zone_state, last_dist_m, paddock_id FROM collars WHERE id=%s", (collar_id,))
         now = c.fetchone()
-        db.commit(); db.close()
         dist = now['last_dist_m']
-        return jsonify({"used": True, "paddock": bool(now['paddock_id']), "zone": now['zone_state'],
-                        "dist_m": None if dist is None else float(dist)})
+        # Outside its own paddock but standing inside another of the farmer's paddocks?
+        # Usually the wrong paddock was chosen: say so, so it can be switched in one tap.
+        inside_other = None
+        if dist is not None and float(dist) < 0:
+            c.execute("SELECT id FROM paddocks WHERE owner_id=%s AND id<>%s", (col['owner_id'], now['paddock_id']))
+            for r in c.fetchall():
+                other = _paddock(c, r['id'])
+                if other and gf.signed_distance_m(lat, lon, other['polygon']) >= 0:
+                    inside_other = {'id': other['id'], 'name': other['name']}
+                    break
+        own = _paddock(c, now['paddock_id']) if now['paddock_id'] else None
+        db.commit(); db.close()
+        return jsonify({"used": True, "paddock": bool(now['paddock_id']), "paddock_name": own['name'] if own else None,
+                        "zone": now['zone_state'], "dist_m": None if dist is None else float(dist),
+                        "inside_other": inside_other})
 
     VET_FIELDS = ('id', 'display_name', 'animal_name', 'animal_tag', 'animal_species', 'status', 'seen_ago',
                   'last_lat', 'last_lon', 'battery_pct', 'battery_v', 'battery_level', 'paused', 'switched_off',
