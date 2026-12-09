@@ -55,6 +55,7 @@ PHONE_PREFIX = 'PFT-'          # new trackers; 'PHONE-' was used on 2026-12-09 a
 PHONE_PREFIXES = ('PFT-', 'PHONE-')
 MAX_PHONE_TRACKERS = 3
 PHONE_MAX_ACCURACY_M = 40   # rougher fixes are skipped, so the fence check doesn't jump about
+PHONE_QUIET_S = 120
 
 
 def is_phone(col):
@@ -941,7 +942,10 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
     def _collar_view(c, col, now_s):
         seen = col.get('seen_s')
         fix = col.get('fix_s')
-        quiet_limit = quiet_after_s(col['preset'])
+        # A PFUMA tracker sends every few seconds while its screen is open, so after
+        # 2 minutes of silence it has been stopped: show "No update", not a stale
+        # "Outside" that keeps the alarm going.
+        quiet_limit = PHONE_QUIET_S if is_phone(col) else quiet_after_s(col['preset'])
         if col['last_seen_at'] is None:
             status = 'waiting'
         elif seen is not None and seen > quiet_limit:
