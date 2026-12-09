@@ -11,7 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
-  Radio, Battery, BatteryLow, Pause, Play, Search, Trash2, Plus, QrCode, X, AlertTriangle, ShieldAlert, Activity, Settings2, Pencil, Map as MapIcon, Smartphone,
+  Radio, Battery, BatteryLow, Pause, Play, Search, Trash2, Plus, QrCode, X, AlertTriangle, ShieldAlert, Activity, Settings2, Pencil, Map as MapIcon,
 } from 'lucide-react-native';
 import { COLORS, FONTS } from '../config';
 import { authJson } from '../api';
@@ -129,7 +129,7 @@ function CollarCard({ c, presets, selected, onSelect, act }) {
         <View style={[st.row, { flex: 1 }]}>
           <View style={[st.dot, { backgroundColor: color }]} />
           <Text style={st.name} numberOfLines={1}>{name}</Text>
-          {c.is_phone ? <Text style={st.phoneTag}>PHONE</Text> : null}
+          {c.is_phone ? <Text style={st.phoneTag}>TRACKER</Text> : null}
         </View>
         <View style={st.row}>
           <B size={16} color={low ? COLORS.danger : '#57633E'} />
@@ -149,7 +149,7 @@ function CollarCard({ c, presets, selected, onSelect, act }) {
       {c.is_phone && (
         <View style={[st.row, { flexWrap: 'wrap', marginTop: 10 }]}>
           <TouchableOpacity style={[st.act, { backgroundColor: COLORS.primary }]} onPress={() => act('phone', c)} testID="track-phone">
-            <Smartphone size={13} color="#fff" /><Text style={[st.actText, { color: '#fff' }]}>Track with this phone</Text></TouchableOpacity>
+            <Radio size={13} color="#fff" /><Text style={[st.actText, { color: '#fff' }]}>Start PFUMA tracker</Text></TouchableOpacity>
           {selected && <TouchableOpacity style={st.act} onPress={() => act('remove', c)}><Trash2 size={13} color={COLORS.danger} /><Text style={[st.actText, { color: COLORS.danger }]}>Remove</Text></TouchableOpacity>}
         </View>
       )}
@@ -299,8 +299,8 @@ export default function CollarsScreen({ currentUser }) {
         </View>
         <TouchableOpacity style={[st.btn, st.ghost, st.row, { justifyContent: 'center', marginTop: 8 }]} testID="add-phone"
           onPress={() => run(async () => { const r = await api('POST', '/collars/phone', {}); setSel(r.collar_id); },
-            'Phone tracker added. Press "Track with this phone" on its card.')}>
-          <Smartphone size={14} color={COLORS.primary} /><Text style={[st.btnText, { color: COLORS.primary }]}>Use this phone as a tracker</Text></TouchableOpacity>
+            'PFUMA tracker added. Press "Start PFUMA tracker" on its card.')}>
+          <Radio size={14} color={COLORS.primary} /><Text style={[st.btnText, { color: COLORS.primary }]}>Add a PFUMA tracker</Text></TouchableOpacity>
 
         {claim && (
           <View style={st.card} testID="add-collar">

@@ -8,7 +8,7 @@ import { View, Text, TouchableOpacity, Modal, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { Smartphone, X } from 'lucide-react-native';
+import { Radio, X } from 'lucide-react-native';
 import { COLORS, FONTS } from '../config';
 
 const MIN_GAP_MS = 3000;
@@ -82,12 +82,12 @@ export default function PhoneTracker({ collar, api, onClose }) {
     <Modal visible animationType="slide" onRequestClose={() => { stop(); onClose(); }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.bg }} testID="phone-tracker">
         <View style={s.head}>
-          <View style={s.row}><Smartphone size={18} color={COLORS.primary} /><Text style={s.title} numberOfLines={1}>{name}: track with this phone</Text></View>
+          <View style={s.row}><Radio size={18} color={COLORS.primary} /><Text style={s.title} numberOfLines={1}>{name}: PFUMA tracker</Text></View>
           <TouchableOpacity onPress={() => { stop(); onClose(); }} accessibilityLabel="Close"><X size={22} color={COLORS.text} /></TouchableOpacity>
         </View>
         <View style={{ padding: 16, gap: 12 }}>
-          {!on && <Text style={s.p}>Carry this phone the way the collar would be carried. PFUMA reads its GPS every few seconds and shows it on the
-            Live map, with the same paddock warnings as a collar. Keep this screen open.</Text>}
+          {!on && <Text style={s.p}>Carry this device where the animal would be. PFUMA reads its GPS every few seconds and shows it on the
+            Live map, with the paddock warnings. Keep this screen open.</Text>}
           <View style={[s.zone, out ? s.zoneOut : zone === 'in' ? s.zoneIn : null]}>
             <Text style={[s.zoneText, { color: out ? COLORS.danger : zone === 'in' ? '#166534' : COLORS.text }]} testID="phone-zone">
               {!on ? 'Not tracking' : zone ? ZONE[zone] : reply && !reply.paddock ? 'Tracking (no paddock chosen)' : 'Tracking…'}</Text>

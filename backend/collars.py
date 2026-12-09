@@ -51,13 +51,14 @@ PRESETS = {
 }
 PAUSED = 'paused'
 # A phone that stands in for a collar (see /collars/phone): same pipeline, its own serial prefix.
-PHONE_PREFIX = 'PHONE-'
+PHONE_PREFIX = 'PFT-'          # new trackers; 'PHONE-' was used on 2026-12-09 and still counts
+PHONE_PREFIXES = ('PFT-', 'PHONE-')
 MAX_PHONE_TRACKERS = 3
 PHONE_MAX_ACCURACY_M = 40   # rougher fixes are skipped, so the fence check doesn't jump about
 
 
 def is_phone(col):
-    return str(col.get('serial') or '').startswith(PHONE_PREFIX)
+    return str(col.get('serial') or '').startswith(PHONE_PREFIXES)
 # Battery: the collar reports volts and percent in every message. Its
 # Li-SOCl2 cell sits near 3.6 V most of its life and falls fast at the end.
 BATTERY_LOW_PCT, BATTERY_CRITICAL_PCT = 20, 10
@@ -1308,7 +1309,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         db.commit(); db.close()
         return jsonify({"walked_m": round(walked % loop, 1), "loop_m": round(loop, 1), "frame": frame.hex().upper()})
 
-    # ── Phone tracker: a phone carried in the paddock stands in for a collar ──
+    # ── PFUMA tracker (internally "phone"): a phone carried in the paddock stands in for a collar ──
     # The phone sends its own GPS fix; the server turns it into the same 0x01
     # frame a GA5067 sends and runs it through process_body(), so the live map,
     # fence check, breach/return alerts and trail are exactly the collar's.
@@ -1319,10 +1320,10 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
     def create_phone_tracker():
         d = request.json or {}
         db = get_db(); c = db.cursor()
-        c.execute("SELECT COUNT(*) AS n FROM collars WHERE owner_id=%s AND serial LIKE %s",
-                  (g.current_user['id'], PHONE_PREFIX + '%'))
+        c.execute("SELECT COUNT(*) AS n FROM collars WHERE owner_id=%s AND (serial LIKE %s OR serial LIKE %s)",
+                  (g.current_user['id'], PHONE_PREFIXES[0] + '%', PHONE_PREFIXES[1] + '%'))
         if c.fetchone()['n'] >= MAX_PHONE_TRACKERS:
-            db.close(); return jsonify({"error": f"You already have {MAX_PHONE_TRACKERS} phone trackers"}), 409
+            db.close(); return jsonify({"error": f"You already have {MAX_PHONE_TRACKERS} PFUMA trackers"}), 409
         animal_id = d.get('animal_id') or None
         if animal_id:
             c.execute("SELECT id FROM animals WHERE id=%s AND owner_id=%s", (animal_id, g.current_user['id']))
@@ -1334,15 +1335,15 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         c.execute("SELECT id FROM paddocks WHERE owner_id=%s ORDER BY id LIMIT 1", (g.current_user['id'],))
         pad = c.fetchone()
         serial = PHONE_PREFIX + secrets.token_hex(3).upper()
-        label = (str(d.get('label') or '').strip() or 'Phone tracker')[:60]
+        label = (str(d.get('label') or '').strip() or 'PFUMA tracker')[:60]
         c.execute("""INSERT INTO collars (serial, model, token, claim_code, is_demo, owner_id, animal_id, paddock_id,
                                           label, preset, claimed_at, created_by)
-                     VALUES (%s,'Phone tracker',%s,%s,FALSE,%s,%s,%s,%s,'demo',NOW(),%s)""",
+                     VALUES (%s,'PFUMA tracker',%s,%s,FALSE,%s,%s,%s,%s,'demo',NOW(),%s)""",
                   (serial, secrets.token_urlsafe(24), _new_code(c), g.current_user['id'], animal_id,
                    pad['id'] if pad else None, label, g.current_user['id']))
         cid = c.lastrowid
         db.commit(); db.close()
-        return jsonify({"message": "Phone tracker added", "collar_id": cid, "serial": serial}), 201
+        return jsonify({"message": "PFUMA tracker added", "collar_id": cid, "serial": serial}), 201
 
     @app.route('/collars/<int:collar_id>/phone-fix', methods=['POST'])
     @require_auth
@@ -1361,7 +1362,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         db = get_db(); c = db.cursor()
         col = _owned(c, collar_id)
         if not col or not is_phone(col):
-            db.close(); return jsonify({"error": "Only a phone tracker can send positions from a phone"}), 404
+            db.close(); return jsonify({"error": "Only a PFUMA tracker can send positions this way"}), 404
         if acc > PHONE_MAX_ACCURACY_M:
             # A rough fix (indoors, just started) would make the fence check jump about: skip it.
             c.execute("UPDATE collars SET last_seen_at=NOW() WHERE id=%s", (collar_id,))

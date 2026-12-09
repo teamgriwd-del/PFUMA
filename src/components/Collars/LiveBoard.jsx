@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity, Smartphone, Maximize2, Minimize2,
+  Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity, Maximize2, Minimize2,
 } from 'lucide-react';
 import { Button } from '../ui';
 import CollarMap, { STATUS_COLOR, trailColor } from './CollarMap';
@@ -167,7 +167,7 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
                 <div className="min-w-0">
                   <p className="font-bold text-gray-900 text-lg leading-tight truncate">{sel.display_name}
                     {sel.is_demo ? <span className="ml-2 text-[11px] font-semibold text-bark-500 bg-bark-50 rounded px-1.5 py-0.5 align-middle">DEMO</span> : null}
-                    {sel.is_phone ? <span className="ml-2 text-[11px] font-semibold text-sky-700 bg-sky-50 rounded px-1.5 py-0.5 align-middle">PHONE</span> : null}</p>
+                    {sel.is_phone ? <span className="ml-2 text-[11px] font-semibold text-sky-700 bg-sky-50 rounded px-1.5 py-0.5 align-middle">TRACKER</span> : null}</p>
                   <p className={`text-sm font-semibold ${sel.status === 'outside' ? 'text-red-700' : sel.status === 'inside' ? 'text-green-800' : 'text-gray-700'}`}>
                     {STATUS_SHORT[sel.status]}{sel.paddock_name ? ` · ${sel.paddock_name}` : ''}
                   </p>
@@ -290,10 +290,10 @@ function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnec
   if (c.is_phone) {
     return (
       <div className="space-y-2 pt-3 border-t border-gray-100">
-        <p className="text-sm text-gray-700">A phone is standing in for this collar. On the phone you carry, open this animal and press
-          <b> Track with this phone</b>. Its position shows here every few seconds, with the same paddock warnings.</p>
+        <p className="text-sm text-gray-700">This is a PFUMA tracker. On the device you carry, open it and press
+          <b> Start PFUMA tracker</b>. Its position shows here every few seconds, with the same paddock warnings.</p>
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" icon={Smartphone} onClick={() => onPhone && onPhone(c)} data-testid="live-track-phone">Track with this phone</Button>
+          <Button size="sm" icon={Radio} onClick={() => onPhone && onPhone(c)} data-testid="live-track-phone">Start PFUMA tracker</Button>
           <Button size="sm" variant="ghost" icon={Settings2} onClick={() => onSettings(c)}>Settings</Button>
         </div>
       </div>

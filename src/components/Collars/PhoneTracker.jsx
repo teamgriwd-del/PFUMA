@@ -4,7 +4,7 @@
 // the same message a collar sends, so the live map, fence check and alerts on
 // the farmer's dashboard behave exactly as they would for a collar.
 import React, { useEffect, useRef, useState } from 'react';
-import { Smartphone, Play, Square, X } from 'lucide-react';
+import { Radio, Play, Square, X } from 'lucide-react';
 import { Button } from '../ui';
 
 const MIN_GAP_MS = 3000;     // at most one fix every 3 s
@@ -75,7 +75,7 @@ export default function PhoneTracker({ collar, api, onClose }) {
   };
 
   const start = () => {
-    if (!supported) { setErr('This browser cannot read the phone\'s location.'); return; }
+    if (!supported) { setErr('This browser cannot read the device\'s location.'); return; }
     setErr('');
     watch.current = navigator.geolocation.watchPosition(
       (p) => { setFix({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, at: new Date() }); send(p); },
@@ -104,17 +104,17 @@ export default function PhoneTracker({ collar, api, onClose }) {
   const outside = zone === 'out';
 
   return (
-    <div className="fixed inset-0 z-[1200] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Phone tracker">
+    <div className="fixed inset-0 z-[1200] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="PFUMA tracker">
       <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 max-h-[95vh] overflow-y-auto" data-testid="phone-tracker">
         <div className="flex items-center justify-between mb-3">
-          <p className="font-bold text-gray-900 flex items-center gap-2"><Smartphone size={18} /> {collar.display_name}: track with this phone</p>
+          <p className="font-bold text-gray-900 flex items-center gap-2"><Radio size={18} /> {collar.display_name}: PFUMA tracker</p>
           <button onClick={() => { stop(); onClose(); }} aria-label="Close" className="p-1 text-gray-500"><X size={20} /></button>
         </div>
 
         {!on && (
           <p className="text-sm text-gray-700 mb-4">
-            Carry this phone the way the collar would be carried. PFUMA reads its GPS every few seconds and shows it on the
-            Live map, with the same paddock warnings as a collar. Keep this page open and the screen on.
+            Carry this device where the animal would be. PFUMA reads its GPS every few seconds and shows it on the
+            Live map, with the paddock warnings. Keep this page open and the screen on.
           </p>
         )}
 
