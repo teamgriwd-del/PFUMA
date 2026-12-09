@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity,
+  Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity, Smartphone,
 } from 'lucide-react';
 import { Button } from '../ui';
 import CollarMap, { STATUS_COLOR, trailColor } from './CollarMap';
@@ -31,7 +31,7 @@ const WINDOWS = [[15, '15 min'], [60, '1 hour'], [360, '6 hours'], [1440, '24 ho
  * Live dashboard: every collared animal moving on the map, its trail, and
  * the numbers behind it (distance to the fence, speed, heading, battery).
  */
-export default function LiveBoard({ api, paddocks, walking, setWalking, tick, onSettings, onConnect, run, busy, onPause }) {
+export default function LiveBoard({ api, paddocks, walking, setWalking, tick, onSettings, onConnect, run, busy, onPause, onPhone }) {
   const [data, setData] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [follow, setFollow] = useState(false);
@@ -135,7 +135,8 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
                 <span className="mt-1.5 w-3.5 h-3.5 rounded-full shrink-0" style={{ background: STATUS_COLOR[sel.status] }} />
                 <div className="min-w-0">
                   <p className="font-bold text-gray-900 text-lg leading-tight truncate">{sel.display_name}
-                    {sel.is_demo ? <span className="ml-2 text-[11px] font-semibold text-bark-500 bg-bark-50 rounded px-1.5 py-0.5 align-middle">DEMO</span> : null}</p>
+                    {sel.is_demo ? <span className="ml-2 text-[11px] font-semibold text-bark-500 bg-bark-50 rounded px-1.5 py-0.5 align-middle">DEMO</span> : null}
+                    {sel.is_phone ? <span className="ml-2 text-[11px] font-semibold text-sky-700 bg-sky-50 rounded px-1.5 py-0.5 align-middle">PHONE</span> : null}</p>
                   <p className={`text-sm font-semibold ${sel.status === 'outside' ? 'text-red-700' : sel.status === 'inside' ? 'text-green-800' : 'text-gray-700'}`}>
                     {STATUS_SHORT[sel.status]}{sel.paddock_name ? ` · ${sel.paddock_name}` : ''}
                   </p>
@@ -154,7 +155,7 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
                 <input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} className="accent-bark-500 w-4 h-4" />
                 Keep {sel.display_name} on screen
               </label>
-              <Controls c={sel} walking={walking} setWalking={setWalking} api={api} run={run} busy={busy} onSettings={onSettings} onConnect={onConnect} refresh={load} onPause={onPause} />
+              <Controls c={sel} walking={walking} setWalking={setWalking} api={api} run={run} busy={busy} onSettings={onSettings} onConnect={onConnect} refresh={load} onPause={onPause} onPhone={onPhone} />
             </>
           )}
         </aside>
@@ -223,10 +224,22 @@ function Stat({ label, value, wide }) {
   );
 }
 
-function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnect, refresh, onPause }) {
+function Controls({ c, walking, setWalking, api, run, busy, onSettings, onConnect, refresh, onPause, onPhone }) {
   // walking = { id: collar being auto-walked or null, pace: metres per step }
   const isWalking = walking.id === c.id;
   const { pace } = walking;
+  if (c.is_phone) {
+    return (
+      <div className="space-y-2 pt-3 border-t border-gray-100">
+        <p className="text-sm text-gray-700">A phone is standing in for this collar. On the phone you carry, open this animal and press
+          <b> Track with this phone</b>. Its position shows here every few seconds, with the same paddock warnings.</p>
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" icon={Smartphone} onClick={() => onPhone && onPhone(c)} data-testid="live-track-phone">Track with this phone</Button>
+          <Button size="sm" variant="ghost" icon={Settings2} onClick={() => onSettings(c)}>Settings</Button>
+        </div>
+      </div>
+    );
+  }
   if (c.is_demo) {
     return (
       <div className="space-y-2.5 pt-1 border-t border-gray-100">

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MapPin, Plus, Radio, Crosshair, Trash2, Pencil, X, Undo2,
-  LocateFixed, AlertTriangle, CheckCircle2, QrCode, Footprints, Play, Pause, Settings2, Bell, Search, Activity, ListChecks,
+  LocateFixed, AlertTriangle, CheckCircle2, QrCode, Footprints, Play, Pause, Settings2, Bell, Search, Activity, ListChecks, Smartphone,
 } from 'lucide-react';
 import { API } from '../../config';
 import { Button } from '../ui';
@@ -10,6 +10,7 @@ import LiveBoard from './LiveBoard';
 import SetupGuide from './SetupGuide';
 import { BatteryGauge, PowerNote, PauseButton } from './Power';
 import SmartAlerts from './SmartAlerts';
+import PhoneTracker from './PhoneTracker';
 
 // ── words ──────────────────────────────────────────────────────────────
 
@@ -124,6 +125,7 @@ export default function Collars({ currentUser, animals = [] }) {
   const [places, setPlaces] = useState(null);      // place-search results in the paddock editor
   const [placeQ, setPlaceQ] = useState('');
   const [alertFilter, setAlertFilter] = useState('all');
+  const [phone, setPhone] = useState(null);         // phone tracker being run on this device
 
   const api = useCallback(async (method, path, body) => {
     const res = await fetch(`${API}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -233,6 +235,12 @@ export default function Collars({ currentUser, animals = [] }) {
     setView('live');
   }, 'Demo collar added. Tap it, then press "Walk" to watch it move.');
 
+  const addPhone = () => run(async () => {
+    const r = await api('POST', '/collars/phone', {});
+    setSelectedId(r.collar_id);
+    setView('live');
+  }, 'Phone tracker added. On the phone you will carry, open it and press "Track with this phone".');
+
   const searchPlaces = async (q) => {
     if (!q.trim()) return;
     setPlaces('loading');
@@ -317,6 +325,7 @@ It stops showing on your map and you won't get its warnings. `
         <div className="flex gap-2 flex-wrap">
           <Button variant="secondary" icon={Pencil} onClick={() => openEditor({ name: noPaddock ? 'Home paddock' : `Paddock ${paddocks.length + 1}`, points: [], buffer_m: 15 })}>Draw a paddock</Button>
           <Button icon={QrCode} onClick={() => setClaim({ code: '', animal_id: '' })}>Add a collar</Button>
+          <Button variant="secondary" icon={Smartphone} onClick={addPhone} disabled={busy} data-testid="add-phone">Use a phone as tracker</Button>
         </div>
       </div>
 
@@ -354,7 +363,8 @@ It stops showing on your map and you won't get its warnings. `
 
       {view === 'live' && (
         <LiveBoard api={api} paddocks={paddocks} walking={walking} setWalking={setWalking} tick={tick}
-          onSettings={(c) => setSettings({ ...c })} onConnect={openGuide} run={run} busy={busy} onPause={pauseCollar} />
+          onSettings={(c) => setSettings({ ...c })} onConnect={openGuide} run={run} busy={busy} onPause={pauseCollar}
+          onPhone={(c) => setPhone(c)} />
       )}
 
       {view === 'manage' && <>
@@ -401,6 +411,7 @@ It stops showing on your map and you won't get its warnings. `
               onStep={() => run(() => api('POST', `/collars/${c.id}/demo-step`, { pace_m: walking.pace }))}
               onWalk={() => setWalking(w => ({ ...w, id: w.id === c.id ? null : c.id }))}
               onPause={(pause) => pauseCollar(c, pause)}
+              onPhone={() => setPhone(c)}
             />
           ))}
           {collars.some(c => !c.is_demo) && <SmartAlerts api={api} run={run} busy={busy} />}
@@ -581,6 +592,8 @@ It stops showing on your map and you won't get its warnings. `
           onClose={() => { setGuide(null); load(); }} />
       )}
 
+      {phone && <PhoneTracker collar={phone} api={api} onClose={() => { setPhone(null); load(); }} />}
+
       {toast && (
         <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[1100] bg-gray-900 text-white text-sm font-medium px-4 py-3 rounded-xl shadow-lg max-w-[92vw]">{toast}</div>
       )}
@@ -615,9 +628,13 @@ function Legend() {
   );
 }
 
-function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings, onStep, onWalk, onConnect, onPause, onRemove }) {
+export const PhoneBadge = () => (
+  <span className="ml-2 text-[11px] font-semibold text-sky-700 bg-sky-50 rounded px-1.5 py-0.5 align-middle">PHONE</span>
+);
+
+function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings, onStep, onWalk, onConnect, onPause, onRemove, onPhone }) {
   const text = (STATUS_TEXT[c.status] || (() => c.status))(c);
-  const help = STATUS_HELP[c.status];
+  const help = c.is_phone ? (c.status === 'waiting' ? 'Open PFUMA on the phone you will carry, then press "Track with this phone".' : null) : STATUS_HELP[c.status];
   const alarms = (c.alarms || []).filter(a => ALARM_TEXT[a]);
   return (
     <div className={`pf-card p-4 transition ${selected ? 'ring-2 ring-bark-500' : ''} ${c.status === 'outside' ? 'border-red-300' : ''}`}>
@@ -625,7 +642,7 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
         <div className="flex items-start gap-3">
           <span className="mt-1 w-3.5 h-3.5 rounded-full shrink-0" style={{ background: STATUS_COLOR[c.status] }} aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <p className="font-bold text-gray-900 truncate">{c.display_name}{c.is_demo ? <span className="ml-2 text-[11px] font-semibold text-bark-500 bg-bark-50 rounded px-1.5 py-0.5 align-middle">DEMO</span> : null}</p>
+            <p className="font-bold text-gray-900 truncate">{c.display_name}{c.is_demo ? <span className="ml-2 text-[11px] font-semibold text-bark-500 bg-bark-50 rounded px-1.5 py-0.5 align-middle">DEMO</span> : null}{c.is_phone ? <PhoneBadge /> : null}</p>
             <p className={`text-sm font-semibold ${c.status === 'outside' ? 'text-red-700' : c.status === 'inside' ? 'text-green-800' : 'text-gray-700'}`}>{text}</p>
             <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-3 flex-wrap">
               <span>Last heard {c.seen_ago}</span>
@@ -653,9 +670,11 @@ function CollarCard({ c, selected, busy, walking, onSelect, onLocate, onSettings
         <p className={`text-xs font-semibold mt-2 ${c.battery_level === 'critical' ? 'text-red-700' : 'text-amber-800'}`}>
           {c.battery_level === 'critical' ? 'Battery almost empty: replace it now or the collar will stop sending.' : 'Battery low: plan to replace it soon.'}</p>
       )}
-      {!c.is_demo && <div className="mt-2"><PowerNote c={c} /></div>}
+      {!c.is_demo && !c.is_phone && <div className="mt-2"><PowerNote c={c} /></div>}
       <div className="flex flex-wrap gap-1.5 mt-3">
-        {c.is_demo ? (
+        {c.is_phone ? (
+          <Button size="sm" icon={Smartphone} onClick={onPhone} data-testid="track-phone">Track with this phone</Button>
+        ) : c.is_demo ? (
           <>
             <Button size="sm" variant={walking ? 'primary' : 'secondary'} icon={walking ? Pause : Play} onClick={onWalk} disabled={!c.paddock_id}>{walking ? 'Stop walking' : 'Walk'}</Button>
             <Button size="sm" variant="ghost" icon={Footprints} onClick={onStep} disabled={busy || !c.paddock_id}>One step</Button>

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Collar BLE diagnostic (neutral, no PFUMA code)</title>
+<style>
+body{font:14px system-ui;margin:16px;background:#111;color:#eee}
+button{font-size:18px;padding:12px 20px;margin:4px;border-radius:8px;border:0;background:#2a7;color:#fff;cursor:pointer}
+button.alt{background:#456}
+#log{white-space:pre-wrap;font:12px Consolas,monospace;background:#000;padding:8px;height:60vh;overflow:auto;border:1px solid #333}
+input{font-size:16px;padding:8px;width:340px}
+#st{font-size:16px;margin:8px 0;color:#fd6}
+</style></head><body>
+<h2>Collar BLE diagnostic — independent of PFUMA</h2>
+<div id="st">Status: idle. Web Bluetooth available: <span id="wb"></span></div>
+<button id="scan">1. Find collar (show ALL devices)</button>
+<button id="disc" class="alt">Disconnect</button>
+<div style="margin:8px 0">
+<input id="cmd" placeholder="AT command, e.g. AT+CAT=CFG"><button id="send" class="alt">Send</button>
+<select id="eol"><option value="\r\n">CR+LF</option><option value="\r">CR</option><option value="\n">LF</option><option value="">none</option></select>
+</div>
+<div id="log"></div>
+<script>
+// Neutral test: names many services so Chrome lets us see them, lists every
+// service/characteristic, subscribes to EVERY notify/indicate characteristic,
+// and logs raw bytes (hex + text). Driven from the page or via window.diag.
+const SERVICES=['6e400001-b5a3-f393-e0a9-e50e24dcca9e','00010203-0405-0607-0809-0a0b0c0d1910',
+'49535343-fe7d-4ae5-8fa9-9fafd205e455','0000fff0-0000-1000-8000-00805f9b34fb',
+0xffe0,0xfff0,0xffe5,0xfee7,0xff00,0xffb0,0xae00,0xae30,0xfef5,0x18f0,0xfe59,0xfd00,0xffc0,0xffd0,0xff10,0xff12,0xfe95,0xfee0,0xfee9,0xfff1,0xa000,0x1800,0x1801,0x180a,0x180f,0x1805,0x1816,0xfff3,0xffa0];
+const L=document.getElementById('log'),ST=document.getElementById('st');
+document.getElementById('wb').textContent=!!navigator.bluetooth;
+window.__diag=[];
+function log(t){const line=new Date().toISOString().slice(11,23)+'  '+t;window.__diag.push(line);console.log('[DIAG] '+line);L.textContent+=line+'\n';L.scrollTop=1e9}
+function status(t){ST.textContent='Status: '+t;log('STATUS '+t)}
+const hex=b=>[...new Uint8Array(b.buffer||b)].map(x=>x.toString(16).padStart(2,'0')).join(' ');
+const txt=b=>new TextDecoder().decode(b).replace(/\r/g,'\\r').replace(/\n/g,'\\n');
+let dev=null,server=null,writers=[],notifiers=[];
+window.diag={dev:()=>dev,writers:()=>writers.map(w=>w.uuid),
+ async send(line,eol){const e=eol!==undefined?eol:document.getElementById('eol').value;const w=writers[window.diag.wi||0];if(!w){log('NO WRITE CHARACTERISTIC');return}
+  const data=new TextEncoder().encode(line+e);log('OUT ['+w.uuid.slice(0,8)+'] '+txt(data));
+  for(let i=0;i<data.length;i+=20){const ch=data.slice(i,i+20);
+   try{ if(w.properties.writeWithoutResponse) await w.writeValueWithoutResponse(ch); else await w.writeValueWithResponse(ch);}catch(err){log('WRITE ERROR '+err)}
+   await new Promise(r=>setTimeout(r,20));}
+ }, wi:0};
+document.getElementById('scan').onclick=async()=>{
+ try{status('opening Chrome device picker...');
+  dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SERVICES});
+  log('PICKED name="'+dev.name+'" id='+dev.id);
+  dev.addEventListener('gattserverdisconnected',()=>status('DISCONNECTED by collar/link'));
+  status('connecting GATT...');const t0=performance.now();
+  server=await dev.gatt.connect();log('GATT connected in '+Math.round(performance.now()-t0)+' ms');
+  const svcs=await server.getPrimaryServices();log('Visible services: '+svcs.length);
+  writers=[];notifiers=[];
+  for(const s of svcs){log('SERVICE '+s.uuid);let cs=[];try{cs=await s.getCharacteristics()}catch(e){log('  (chars unreadable '+e+')')}
+   for(const c of cs){const p=c.properties;const f=['read','write','writeWithoutResponse','notify','indicate'].filter(k=>p[k]).join(',');log('  CHAR '+c.uuid+'  ['+f+']');
+    if(p.write||p.writeWithoutResponse)writers.push(c);
+    if(p.notify||p.indicate){try{await c.startNotifications();c.addEventListener('characteristicvaluechanged',ev=>{const v=ev.target.value;log('IN  ['+c.uuid.slice(0,8)+'] '+txt(v)+'   | hex '+hex(v))});notifiers.push(c);log('    subscribed')}catch(e){log('    subscribe FAILED '+e)}}
+    if(p.read){try{const v=await c.readValue();log('    read: '+txt(v)+' | hex '+hex(v))}catch(e){log('    read failed '+e)}}
+   }}
+  status('READY. writers='+writers.length+' notifiers='+notifiers.length);
+ }catch(e){status('FAILED: '+e.name+': '+e.message)}};
+document.getElementById('disc').onclick=()=>{if(dev&&dev.gatt.connected)dev.gatt.disconnect();status('disconnected by us')};
+document.getElementById('send').onclick=()=>window.diag.send(document.getElementById('cmd').value);
+document.getElementById('cmd').onkeydown=e=>{if(e.key==='Enter')window.diag.send(e.target.value)};
+</script></body></html>

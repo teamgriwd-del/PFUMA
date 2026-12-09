@@ -50,6 +50,14 @@ PRESETS = {
                  'hidden': True},
 }
 PAUSED = 'paused'
+# A phone that stands in for a collar (see /collars/phone): same pipeline, its own serial prefix.
+PHONE_PREFIX = 'PHONE-'
+MAX_PHONE_TRACKERS = 3
+PHONE_MAX_ACCURACY_M = 40   # rougher fixes are skipped, so the fence check doesn't jump about
+
+
+def is_phone(col):
+    return str(col.get('serial') or '').startswith(PHONE_PREFIX)
 # Battery: the collar reports volts and percent in every message. Its
 # Li-SOCl2 cell sits near 3.6 V most of its life and falls fast at the end.
 BATTERY_LOW_PCT, BATTERY_CRITICAL_PCT = 20, 10
@@ -962,6 +970,7 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         v['every_min'] = PRESETS.get(col['preset'], PRESETS['balanced'])['interval']
         v.update(_power_view(col))
         v['stolen'] = bool(col.get('stolen_open'))
+        v['is_phone'] = is_phone(col)
         v['not_moving_since'] = (activity.local(activity.parse_t(col['still_since'])).strftime('%H:%M')
                                  if col.get('still_alerted_at') and col.get('still_since') else None)
         for k in ('token', 'seen_s', 'fix_s', 'live_left_s', 'live_until', 'live_minutes', 'next_rid', 'apn',
@@ -1298,6 +1307,89 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         process_body(c, create_notification, col, frame)  # the same path a real collar's bytes take
         db.commit(); db.close()
         return jsonify({"walked_m": round(walked % loop, 1), "loop_m": round(loop, 1), "frame": frame.hex().upper()})
+
+    # ── Phone tracker: a phone carried in the paddock stands in for a collar ──
+    # The phone sends its own GPS fix; the server turns it into the same 0x01
+    # frame a GA5067 sends and runs it through process_body(), so the live map,
+    # fence check, breach/return alerts and trail are exactly the collar's.
+
+    @app.route('/collars/phone', methods=['POST'])
+    @require_auth
+    @require_role('Farmer')
+    def create_phone_tracker():
+        d = request.json or {}
+        db = get_db(); c = db.cursor()
+        c.execute("SELECT COUNT(*) AS n FROM collars WHERE owner_id=%s AND serial LIKE %s",
+                  (g.current_user['id'], PHONE_PREFIX + '%'))
+        if c.fetchone()['n'] >= MAX_PHONE_TRACKERS:
+            db.close(); return jsonify({"error": f"You already have {MAX_PHONE_TRACKERS} phone trackers"}), 409
+        animal_id = d.get('animal_id') or None
+        if animal_id:
+            c.execute("SELECT id FROM animals WHERE id=%s AND owner_id=%s", (animal_id, g.current_user['id']))
+            if not c.fetchone():
+                db.close(); return jsonify({"error": "That animal isn't on your farm"}), 404
+            c.execute("SELECT id FROM collars WHERE animal_id=%s", (animal_id,))
+            if c.fetchone():
+                db.close(); return jsonify({"error": "That animal already has a collar"}), 409
+        c.execute("SELECT id FROM paddocks WHERE owner_id=%s ORDER BY id LIMIT 1", (g.current_user['id'],))
+        pad = c.fetchone()
+        serial = PHONE_PREFIX + secrets.token_hex(3).upper()
+        label = (str(d.get('label') or '').strip() or 'Phone tracker')[:60]
+        c.execute("""INSERT INTO collars (serial, model, token, claim_code, is_demo, owner_id, animal_id, paddock_id,
+                                          label, preset, claimed_at, created_by)
+                     VALUES (%s,'Phone tracker',%s,%s,FALSE,%s,%s,%s,%s,'demo',NOW(),%s)""",
+                  (serial, secrets.token_urlsafe(24), _new_code(c), g.current_user['id'], animal_id,
+                   pad['id'] if pad else None, label, g.current_user['id']))
+        cid = c.lastrowid
+        db.commit(); db.close()
+        return jsonify({"message": "Phone tracker added", "collar_id": cid, "serial": serial}), 201
+
+    @app.route('/collars/<int:collar_id>/phone-fix', methods=['POST'])
+    @require_auth
+    @require_role('Farmer')
+    @limiter.limit("90 per minute")
+    def phone_fix(collar_id):
+        """One GPS fix from the phone: {lat, lon, accuracy_m, speed_mps?, heading?, battery_pct?}."""
+        d = request.json or {}
+        try:
+            lat, lon = float(d['lat']), float(d['lon'])
+            acc = float(d.get('accuracy_m') or 0)
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "lat and lon are required"}), 400
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+            return jsonify({"error": "That isn't a valid position"}), 400
+        db = get_db(); c = db.cursor()
+        col = _owned(c, collar_id)
+        if not col or not is_phone(col):
+            db.close(); return jsonify({"error": "Only a phone tracker can send positions from a phone"}), 404
+        if acc > PHONE_MAX_ACCURACY_M:
+            # A rough fix (indoors, just started) would make the fence check jump about: skip it.
+            c.execute("UPDATE collars SET last_seen_at=NOW() WHERE id=%s", (collar_id,))
+            db.commit(); db.close()
+            return jsonify({"used": False, "reason": f"GPS accuracy {round(acc)} m: waiting for a better fix"})
+
+        def num(key, lo, hi, default):
+            try:
+                v = float(d.get(key))
+                return min(max(v, lo), hi) if math.isfinite(v) else default
+            except (TypeError, ValueError):
+                return default
+        speed_kmh = round(num('speed_mps', 0, 70, 0) * 3.6)
+        heading = round(num('heading', 0, 359, 0))
+        batt = round(num('battery_pct', 0, 100, 100))
+        ts = int(time.time())
+        if col['last_fix_at']:  # each fix must be newer than the last, or ingest() treats it as a resend
+            last = int(col['last_fix_at'].replace(tzinfo=datetime.timezone.utc).timestamp())
+            ts = max(ts, last + 1)
+        frame = ga5067.build_position(ts, lat, lon, speed=min(255, speed_kmh), heading=heading,
+                                      steps=0, battery_v=3.6, battery_pct=batt, temp_c=25.0, humidity=50)
+        process_body(c, create_notification, col, frame)  # the same path a collar's bytes take
+        c.execute("SELECT zone_state, last_dist_m, paddock_id FROM collars WHERE id=%s", (collar_id,))
+        now = c.fetchone()
+        db.commit(); db.close()
+        dist = now['last_dist_m']
+        return jsonify({"used": True, "paddock": bool(now['paddock_id']), "zone": now['zone_state'],
+                        "dist_m": None if dist is None else float(dist)})
 
     VET_FIELDS = ('id', 'display_name', 'animal_name', 'animal_tag', 'animal_species', 'status', 'seen_ago',
                   'last_lat', 'last_lon', 'battery_pct', 'battery_v', 'battery_level', 'paused', 'switched_off',

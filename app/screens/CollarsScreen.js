@@ -11,7 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
-  Radio, Battery, BatteryLow, Pause, Play, Search, Trash2, Plus, QrCode, X, AlertTriangle, ShieldAlert, Activity, Settings2, Pencil, Map as MapIcon,
+  Radio, Battery, BatteryLow, Pause, Play, Search, Trash2, Plus, QrCode, X, AlertTriangle, ShieldAlert, Activity, Settings2, Pencil, Map as MapIcon, Smartphone,
 } from 'lucide-react-native';
 import { COLORS, FONTS } from '../config';
 import { authJson } from '../api';
@@ -19,6 +19,7 @@ import CollarMap, { STATUS_COLOR } from '../components/CollarMap';
 import ask from '../components/ask';
 import PaddockEditor from '../components/PaddockEditor';
 import LiveMap from '../components/LiveMap';
+import PhoneTracker from '../components/PhoneTracker';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 const STATUS = {
@@ -128,6 +129,7 @@ function CollarCard({ c, presets, selected, onSelect, act }) {
         <View style={[st.row, { flex: 1 }]}>
           <View style={[st.dot, { backgroundColor: color }]} />
           <Text style={st.name} numberOfLines={1}>{name}</Text>
+          {c.is_phone ? <Text style={st.phoneTag}>PHONE</Text> : null}
         </View>
         <View style={st.row}>
           <B size={16} color={low ? COLORS.danger : '#57633E'} />
@@ -144,7 +146,14 @@ function CollarCard({ c, presets, selected, onSelect, act }) {
         <Text style={st.flagText}>Hasn&apos;t moved since {c.not_moving_since}</Text></View>}
       {(c.alarms || []).filter(a => ALARM[a]).map(a => (
         <View key={a} style={[st.row, st.flag, { backgroundColor: COLORS.dangerBg }]}><AlertTriangle size={13} color={COLORS.danger} /><Text style={[st.flagText, { color: '#7F1D1D' }]}>{ALARM[a]}</Text></View>))}
-      {selected && (
+      {c.is_phone && (
+        <View style={[st.row, { flexWrap: 'wrap', marginTop: 10 }]}>
+          <TouchableOpacity style={[st.act, { backgroundColor: COLORS.primary }]} onPress={() => act('phone', c)} testID="track-phone">
+            <Smartphone size={13} color="#fff" /><Text style={[st.actText, { color: '#fff' }]}>Track with this phone</Text></TouchableOpacity>
+          {selected && <TouchableOpacity style={st.act} onPress={() => act('remove', c)}><Trash2 size={13} color={COLORS.danger} /><Text style={[st.actText, { color: COLORS.danger }]}>Remove</Text></TouchableOpacity>}
+        </View>
+      )}
+      {selected && !c.is_phone && (
         <View style={[st.row, { flexWrap: 'wrap', marginTop: 10 }]}>
           <TouchableOpacity style={st.act} onPress={() => act('locate', c)}><Search size={13} color={COLORS.primary} /><Text style={st.actText}>Find</Text></TouchableOpacity>
           {c.live_left_min || c.live_requested
@@ -177,6 +186,7 @@ export default function CollarsScreen({ currentUser }) {
   const [speedFor, setSpeedFor] = useState(null);
   const [editor, setEditor] = useState(null);
   const [liveOpen, setLiveOpen] = useState(false);
+  const [phoneFor, setPhoneFor] = useState(null);   // phone tracker running on this phone
 
   const load = useCallback(async () => {
     try {
@@ -203,6 +213,7 @@ export default function CollarsScreen({ currentUser }) {
     if (what === 'stoplive') run(() => api('POST', `/collars/${c.id}/live`, { minutes: 0 }), 'Live tracking stopped');
     if (what === 'resume') run(() => api('POST', `/collars/${c.id}/pause`, { pause: false }), 'Resume sent. It resumes when the collar next checks in.');
     if (what === 'speed') setSpeedFor(c);
+    if (what === 'phone') setPhoneFor(c);
     if (what === 'pause') ask(`Pause the collar${who}?`, "It checks in only every 12 hours to save battery, and you won't get fence warnings until you resume it.",
       () => run(() => api('POST', `/collars/${c.id}/pause`, { pause: true }), 'Pause sent. It pauses when the collar next checks in.'), 'Pause', false);
     if (what === 'remove') ask(`Remove collar ${c.serial}${who}?`,
@@ -286,6 +297,10 @@ export default function CollarsScreen({ currentUser }) {
           <TouchableOpacity style={[st.btn, st.row, { flex: 1, justifyContent: 'center', backgroundColor: COLORS.text }]} onPress={() => { setClaim({ code: '', animal_id: null }); setScan(true); }}>
             <QrCode size={14} color="#fff" /><Text style={st.btnText}>Scan QR</Text></TouchableOpacity>
         </View>
+        <TouchableOpacity style={[st.btn, st.ghost, st.row, { justifyContent: 'center', marginTop: 8 }]} testID="add-phone"
+          onPress={() => run(async () => { const r = await api('POST', '/collars/phone', {}); setSel(r.collar_id); },
+            'Phone tracker added. Press "Track with this phone" on its card.')}>
+          <Smartphone size={14} color={COLORS.primary} /><Text style={[st.btnText, { color: COLORS.primary }]}>Use this phone as a tracker</Text></TouchableOpacity>
 
         {claim && (
           <View style={st.card} testID="add-collar">
@@ -324,6 +339,7 @@ export default function CollarsScreen({ currentUser }) {
           onClose={() => setEditor(null)} onSaved={async (m) => { setEditor(null); setToast(m); await load(); setFit(Date.now()); }} />
       )}
       {liveOpen && <LiveMap api={api} paddocks={paddocks} onClose={() => { setLiveOpen(false); load(); }} />}
+      {phoneFor && <PhoneTracker collar={phoneFor} api={api} onClose={() => { setPhoneFor(null); load(); }} />}
       {scan && <Scanner onClose={() => setScan(false)} onCode={(code) => { setScan(false); setClaim(c => ({ ...(c || {}), code })); }} />}
       {speedFor && (
         <Modal transparent animationType="fade" visible onRequestClose={() => setSpeedFor(null)}>
@@ -356,6 +372,7 @@ const st = StyleSheet.create({
   trial: { fontSize: 9, fontFamily: FONTS.extrabold, color: COLORS.orange, backgroundColor: COLORS.orangeBg, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { fontSize: 15, fontFamily: FONTS.extrabold, color: COLORS.text, flexShrink: 1 },
+  phoneTag: { marginLeft: 6, fontSize: 10, fontFamily: FONTS.bold, color: '#0369A1', backgroundColor: '#E0F2FE', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, overflow: 'hidden' },
   dot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: '#fff' },
   bold: { fontSize: 12.5, fontFamily: FONTS.bold, color: COLORS.text },
   small: { fontSize: 11.5, color: COLORS.muted, marginTop: 3, fontFamily: FONTS.regular },
