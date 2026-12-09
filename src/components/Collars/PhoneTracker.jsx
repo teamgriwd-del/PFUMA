@@ -4,7 +4,8 @@
 // the same message a collar sends, so the live map, fence check and alerts on
 // the farmer's dashboard behave exactly as they would for a collar.
 import React, { useEffect, useRef, useState } from 'react';
-import { Radio, Play, Square, X } from 'lucide-react';
+import { Radio, Play, Square, X, Volume2, VolumeX } from 'lucide-react';
+import { useOutsideAlarm } from './alarm';
 import { Button } from '../ui';
 
 const MIN_GAP_MS = 3000;     // at most one fix every 3 s
@@ -111,13 +112,19 @@ export default function PhoneTracker({ collar, api, paddocks = [], onClose }) {
   const zone = !reply?.used ? null
     : reply.zone !== 'out' && reply.dist_m != null && reply.dist_m < 0 ? 'edge' : reply.zone;
   const outside = zone === 'out';
+  const [sound, toggleSound] = useOutsideAlarm(on && outside ? String(collar.id) : '');
 
   return (
     <div className="fixed inset-0 z-[1200] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="PFUMA tracker">
       <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 max-h-[95vh] overflow-y-auto" data-testid="phone-tracker">
         <div className="flex items-center justify-between mb-3">
           <p className="font-bold text-gray-900 flex items-center gap-2"><Radio size={18} /> {collar.display_name}: PFUMA tracker</p>
-          <button onClick={() => { stop(); onClose(); }} aria-label="Close" className="p-1 text-gray-500"><X size={20} /></button>
+          <span className="flex items-center gap-1">
+            <button onClick={toggleSound} aria-pressed={sound} data-testid="tracker-sound"
+              aria-label={sound ? 'Turn the outside alarm sound off' : 'Turn the outside alarm sound on'} className="p-1 text-gray-500">
+              {sound ? <Volume2 size={20} /> : <VolumeX size={20} />}</button>
+            <button onClick={() => { stop(); onClose(); }} aria-label="Close" className="p-1 text-gray-500"><X size={20} /></button>
+          </span>
         </div>
 
         {!on && (

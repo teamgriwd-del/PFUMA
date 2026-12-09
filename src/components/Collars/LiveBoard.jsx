@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity, Maximize2, Minimize2,
+  Crosshair, Footprints, Play, Pause, Radio, Settings2, Navigation, LocateFixed, Activity, Maximize2, Minimize2, Volume2, VolumeX,
 } from 'lucide-react';
 import { Button } from '../ui';
 import CollarMap, { STATUS_COLOR, trailColor } from './CollarMap';
+import { useOutsideAlarm } from './alarm';
 import { BatteryGauge, PowerNote, PauseButton } from './Power';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -42,6 +43,8 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
   const first = useRef(true);
   const [full, setFull] = useState(false);   // map filling the whole screen (for showing it to people)
   const mapBox = useRef(null);
+  const outKey = data ? data.collars.filter(c => c.status === 'outside').map(c => c.id).join(',') : '';
+  const [sound, toggleSound] = useOutsideAlarm(outKey);
 
   // Real browser full screen where allowed (hides the address bar on a phone);
   // otherwise the map still covers the page. Esc / the phone's back gesture leaves it.
@@ -136,6 +139,11 @@ export default function LiveBoard({ api, paddocks, walking, setWalking, tick, on
               aria-label={full ? 'Exit full screen' : 'Full screen map'}
               className="absolute right-3 top-[62px] z-[500] bg-white rounded-xl shadow px-3 py-2 text-sm font-semibold text-gray-800 flex items-center gap-1.5">
               {full ? <><Minimize2 size={16} /> Exit full screen</> : <><Maximize2 size={16} /> Full screen</>}
+            </button>
+            <button onClick={toggleSound} data-testid="map-sound" aria-pressed={sound}
+              aria-label={sound ? 'Turn the outside alarm sound off' : 'Turn the outside alarm sound on'}
+              className={`absolute right-3 top-[106px] z-[500] rounded-xl shadow px-3 py-2 text-sm font-semibold flex items-center gap-1.5 ${sound ? 'bg-white text-gray-800' : 'bg-gray-700 text-white'}`}>
+              {sound ? <><Volume2 size={16} /> Alarm sound on</> : <><VolumeX size={16} /> Alarm sound off</>}
             </button>
             {full && <FullScreenStatus collars={collars} sel={sel} onPick={(id) => { pick(id, true); setFollow(true); }} />}
             <button onClick={() => setFitKey(Date.now())}
