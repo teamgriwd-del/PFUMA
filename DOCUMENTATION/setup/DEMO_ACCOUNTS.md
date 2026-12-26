@@ -107,3 +107,17 @@ folder at seed time. The platform serves them itself, so nothing depends on
 a stand's Wi-Fi reaching an image CDN. Credits are in that folder's
 `ATTRIBUTION.md`, and `fetch_livestock_photos.py` beside it is what pulled
 them down.
+
+## DVS workspace
+
+Run `python seed_dvs_demo.py` after `seed_demo_data.py`. See `DOCUMENTATION/platform/DVS_WORKSPACE.md`.
+
+| Level | Name | Phone |
+|---|---|---|
+| Field officer, Chiredzi Centre 1 | Farai Chauke | 0782210801 |
+| District vet, Chiredzi | Dr Rumbidzai Hove | 0782210802 |
+| Provincial vet, Masvingo | Dr Simbarashe Zvobgo | 0782200801 |
+| Chief Director | Dr Tendekai Marange | 0782219901 |
+
+All four people are invented. On your own computer they use the shared demo password. On the live site the field officer,
+district vet and Chief Director have a private password: ask Arnold. Run the script again shortly before a demo, because its dates follow today.

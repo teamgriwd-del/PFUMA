@@ -510,6 +510,9 @@ def ensure_schema():
     # Stock-theft reports: the police's only window onto collar locations (backend/theft.py).
     import theft as _theft
     _theft.ensure_schema(c)
+    # DVS workspace: postings, dip sessions, forms 001/002/005/009 (backend/dvs.py).
+    import dvs as _dvs
+    _dvs.ensure_schema(c)
     import listing_photos as _lp
     _lp.ensure_schema(c)
 
@@ -3703,7 +3706,13 @@ def sign_clearance(clearance_id):
     # Matches get_clearances' queue scoping — a vet outside the seller's
     # province was never shown this clearance, and shouldn't be able to
     # witness it just by knowing/guessing its id either.
-    if role == 'vet' and row['seller_province'] != g.current_user.get('province'):
+    # An officer with a DVS posting is held to the posting's area instead.
+    import dvs as _dvs
+    posting = _dvs.posting_of(c, g.current_user) if role == 'vet' else None
+    if posting:
+        if posting['level'] == 'national' or not _dvs.in_farm_area(c, posting, row['seller_id']):
+            db.close(); return jsonify({"error": "This clearance is outside your area"}), 403
+    elif role == 'vet' and row['seller_province'] != g.current_user.get('province'):
         db.close(); return jsonify({"error": "This clearance is outside your province"}), 403
 
     try:
@@ -3723,7 +3732,7 @@ def sign_clearance(clearance_id):
         create_notification(
             c, row['seller_id'], 'clearance_witnessed',
             f"Vet witnessed {animal_name}'s clearance",
-            f"Dr. {g.current_user['full_name']} signed as the vet witness on your sale clearance (ZRP Form 392, Part D).",
+            f"{posting['label'] if posting else 'Dr. ' + g.current_user['full_name']} signed as the vet witness on your sale clearance (ZRP Form 392, Part D).",
             related_user_id=g.current_user['id'], animal_id=row['animal_id'],
         )
     else:
@@ -3846,7 +3855,7 @@ def issue_movement_permit(permit_id):
     if not signature or not signature.filename:
         return jsonify({"error": "A signature is required to issue a permit"}), 400
     vet_rank = (request.form.get('vet_rank') or '').strip()
-    if vet_rank not in ('VEA', 'AHI', 'GVO'):
+    if vet_rank not in ('VEA', 'AHI', 'GVO', 'POSTING'):
         return jsonify({"error": "vet_rank must be 'VEA', 'AHI', or 'GVO'"}), 400
 
     db = get_db()
@@ -3860,8 +3869,18 @@ def issue_movement_permit(permit_id):
         db.close(); return jsonify({"error": "Permit request not found"}), 404
     if row['status'] != 'pending':
         db.close(); return jsonify({"error": "This request has already been resolved"}), 409
-    if row['owner_province'] != g.current_user.get('province'):
+    # Quarantine orders, rules in force and holds stop a signature. For an officer with
+    # a DVS posting, the area, rank, name and station come from that posting.
+    import dvs as _dvs
+    blocked, signer = _dvs.issue_block(c, permit_id, g.current_user)
+    if blocked:
+        db.close(); return jsonify({"error": blocked}), 409
+    if not signer and row['owner_province'] != g.current_user.get('province'):
         db.close(); return jsonify({"error": "This permit is outside your province"}), 403
+    if signer:
+        vet_rank = signer['rank']
+    elif vet_rank == 'POSTING':
+        db.close(); return jsonify({"error": "vet_rank must be 'VEA', 'AHI', or 'GVO'"}), 400
     import theft as _theft
     c.execute("SELECT id FROM animals WHERE id=%s FOR UPDATE", (row['animal_id'],))
     if _theft.open_report(c, row['animal_id']):
@@ -3882,10 +3901,12 @@ def issue_movement_permit(permit_id):
         WHERE id=%s
     """, (
         g.current_user['id'], permit_number, vet_rank,
-        request.form.get('vet_name_block') or g.current_user['full_name'],
-        request.form.get('vet_station') or g.current_user.get('org_name'),
+        signer['name'] if signer else request.form.get('vet_name_block') or g.current_user['full_name'],
+        signer['station'] if signer else request.form.get('vet_station') or g.current_user.get('org_name'),
         f"/uploads/{rel_path}", row['period_days'], permit_id,
     ))
+    if signer:
+        _dvs.log(c, signer['posting'], 'permit', permit_id, f"Signed and issued as {permit_number}")
     create_notification(
         c, row['owner_id'], 'permit_issued',
         f"Movement permit {permit_number} issued",
@@ -3914,11 +3935,16 @@ def reject_movement_permit(permit_id):
         db.close(); return jsonify({"error": "Permit request not found"}), 404
     if row['status'] != 'pending':
         db.close(); return jsonify({"error": "This request has already been resolved"}), 409
-    if row['owner_province'] != g.current_user.get('province'):
-        db.close(); return jsonify({"error": "This permit is outside your province"}), 403
+    import dvs as _dvs
+    posting = _dvs.posting_of(c, g.current_user)
+    c.execute("SELECT from_district, owner_id FROM movement_permits WHERE id=%s", (permit_id,))
+    if not (_dvs.handles(c, posting, c.fetchone()) if posting else row['owner_province'] == g.current_user.get('province')):
+        db.close(); return jsonify({"error": "This permit is outside your area"}), 403
     reason = (d.get('reason') or '').strip() or None
     c.execute("UPDATE movement_permits SET status='rejected', vet_id=%s, rejection_reason=%s WHERE id=%s",
               (g.current_user['id'], reason, permit_id))
+    if posting:
+        _dvs.log(c, posting, 'permit', permit_id, 'Refused', reason)
     create_notification(
         c, row['owner_id'], 'permit_rejected',
         "Movement permit request rejected",
@@ -4169,6 +4195,10 @@ def send_broadcast():
         sql += " AND district=%s"; params.append(district)
     c.execute(sql, params)
     targets = c.fetchall()
+    import dvs as _dvs
+    posting = _dvs.posting_of(c, g.current_user)
+    if posting:      # an officer with a DVS posting reaches the farmers in that posting's area
+        targets = [t for t in targets if _dvs.in_farm_area(c, posting, t['id'])]
     for t in targets:
         create_notification(c, t['id'], 'broadcast', title, message, related_user_id=g.current_user['id'])
     db.commit()
@@ -4755,6 +4785,11 @@ def verify_outbreak(outbreak_id):
         db.close(); return jsonify({"error": "Outbreak report not found"}), 404
     if outbreak['verified_status'] != 'pending':
         db.close(); return jsonify({"error": f"This report has already been {outbreak['verified_status']}"}), 409
+    # A demo DVS officer may only decide demo reports, and only demo farmers hear about them.
+    import dvs as _dvs
+    demo = bool((_dvs.posting_of(c, g.current_user) or {}).get('is_demo'))
+    if demo and not _dvs.is_demo_user(c, outbreak['reported_by']):
+        db.close(); return jsonify({"error": "A demo account can't decide a real report"}), 403
 
     new_status = 'verified' if action == 'verify' else 'rejected'
     c.execute(
@@ -4767,7 +4802,8 @@ def verify_outbreak(outbreak_id):
         # NOW it's a real safety warning — fan out to every farmer in the
         # affected province, same alert the old unreviewed path used to
         # send immediately on report.
-        c.execute("SELECT id FROM users WHERE role='Farmer' AND province=%s AND account_status='active'", (outbreak['province'],))
+        c.execute("SELECT id FROM users WHERE role='Farmer' AND province=%s AND account_status='active' AND (NOT %s OR avatar_seed=%s)",
+                  (outbreak['province'], demo, _dvs.DEMO_MARKER))
         farmers = c.fetchall()
         alert_title = f"{outbreak['disease_name']} outbreak — {outbreak['province']}"
         district = outbreak['district'] or ''
@@ -4820,6 +4856,8 @@ def get_outbreaks():
         WHERE o.verified_status = %s
     """
     params = [verified_status]
+    if requester.get('avatar_seed') != 'pfuma-demo-2026':     # confirmed in a demo: not a real warning
+        sql += " AND NOT EXISTS (SELECT 1 FROM users dv JOIN dvs_postings dp ON dp.user_id=dv.id WHERE dv.id=o.verified_by AND dp.is_demo)"
     if province:
         sql += " AND o.province = %s"; params.append(province)
     if status:
@@ -6815,6 +6853,8 @@ import collars as _collars_routes
 _collars_routes.register(app, get_db, require_auth, require_role, require_admin, limiter, create_notification)
 import theft as _theft_routes
 _theft_routes.register(app, get_db, require_auth, require_role, create_notification)
+import dvs as _dvs_routes
+_dvs_routes.register(app, get_db, require_auth, require_role, create_notification)
 import listing_photos as _listing_photos
 _listing_photos.register(app, get_db, require_auth, save_photo, create_notification, jsonify, request, g)
 _listing_photos.start_scheduler(get_db, create_notification)

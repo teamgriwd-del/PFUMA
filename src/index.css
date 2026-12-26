@@ -570,3 +570,22 @@ table, .tabular, [data-tabular] { font-variant-numeric: tabular-nums; }
   font-weight: 700; font-size: 12px; padding: 3px 8px; box-shadow: none;
 }
 .leaflet-tooltip.pf-paddock-label::before { display: none; }
+
+/* DVS reports: the printer gets only the report, on white, without the app around it. */
+.dvs-print { display: none; }
+@media print {
+  body:has(> .dvs-print) > *:not(.dvs-print) { display: none !important; }
+  .dvs-print { display: block; font-size: 11px; color: #000; }
+  .dvs-print .no-print { display: none !important; }
+  .dvs-print table { font-size: 10px; }
+  .dvs-print td, .dvs-print th { padding: 2px 6px !important; }
+  .dvs-print section { break-inside: avoid; }
+  html, body { background: #fff !important; height: auto !important; }
+  .dvs-print > div { border: 0 !important; border-radius: 0 !important; padding: 0 !important; }
+  .dvs-print > div > * + * { margin-top: 7px !important; }
+  .dvs-print .-mx-4 { margin-inline: 0; }
+  .dvs-print .-mx-4 > p { padding-inline: 6px; }
+  .dvs-print section > .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  .dvs-print th { white-space: normal !important; }
+  @page { size: A4; margin: 9mm; }
+}

@@ -13,6 +13,7 @@ import ComplianceCenter  from './components/Compliance/ComplianceCenter';
 import Collars           from './components/Collars/Collars';
 import SharedCollars     from './components/Collars/SharedCollars';
 import StolenAnimals     from './components/Theft/StolenAnimals';
+import DvsWorkspace, { dvsNav } from './components/DVS/DvsWorkspace';
 import AdminDashboard    from './components/Admin/AdminDashboard';
 import Jinda      from './components/IntelAI/PfumaIntelAI';
 import AuthPortal        from './components/IntelAI/AuthPortal';
@@ -32,7 +33,7 @@ import {
   ShieldAlert, Pencil, BookOpen, Plus, Lightbulb,
 } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, ResponsiveContainer, Tooltip, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { Hero, StatCard, StatRow, Button, SectionHeading, StatusBadge, EmptyState, CardColumns, Tips } from './components/ui';
+import { Hero, StatCard, StatRow, Button, SectionHeading, StatusBadge, EmptyState, CardColumns, Tips, LoadingState } from './components/ui';
 import { roleHero, speciesPhoto } from './theme/imagery';
 
 import { API } from './config';
@@ -3584,6 +3585,20 @@ function App() {
   // your vet immediately"), or jump straight into a conversation with a
   // specific person (a notification's "Message" action).
   const [vetIntent,   setVetIntent]   = useState(null);
+  // A vet with a DVS posting gets the DVS workspace for their level; every other
+  // vet keeps the ordinary dashboard. undefined = still asking the server.
+  const [dvs, setDvs] = useState(undefined);
+  const [dvsTarget, setDvsTarget] = useState(null);
+  useEffect(() => {
+    setDvs(undefined); setDvsTarget(null);
+    if (currentUser?.role !== 'Veterinarian') return undefined;
+    let live = true;
+    fetch(`${API}/dvs/me`, { headers: { Authorization: `Bearer ${currentUser.token}` } })
+      .then(r => (r.ok ? r.json() : null)).catch(() => null)
+      .then(d => { if (live) setDvs(d?.posting ? d : null); });
+    return () => { live = false; };
+  }, [currentUser?.role, currentUser?.token]);
+  const goDvs = useCallback((view, target = null) => { setDvsTarget(target); setActiveTab(view === 'dashboard' ? view : `dvs:${view}`); }, []);
   const requestVetContact = (intent) => { setVetIntent(intent); setActiveTab('vet'); };
   const [marketplaceAnimalId, setMarketplaceAnimalId] = useState(null);
   // A Supplier's "stock" IS a marketplace listing — there's no separate
@@ -3712,6 +3727,7 @@ function App() {
   };
 
   const handleSignOut = () => {
+    setActiveTab('dashboard');
     setCurrentUser(null);
     setAnimals([]);
     setInventory([]);
@@ -3903,7 +3919,10 @@ function App() {
   if (currentUser.role === 'Admin') return <AdminDashboard currentUser={currentUser} onLogout={handleSignOut} />;
 
   const role        = currentUser.role;
-  const navSections = NAV_SECTIONS[role] || NAV_SECTIONS.Farmer;
+  // Officers keep every vet tool; only the plain dashboard is replaced.
+  const vetTools = NAV_SECTIONS.Veterinarian.map(s => ({ ...s, items: s.items.filter(i => i.tab !== 'dashboard') })).map(s => (s.section === 'Overview' ? { ...s, section: 'Help' } : s));
+  const navSections = dvs ? [...dvsNav(dvs.posting.level), ...vetTools.slice(1), vetTools[0]] : NAV_SECTIONS[role] || NAV_SECTIONS.Farmer;
+  const roleLabel   = dvs ? dvs.posting.post : role;   // an extension officer isn't a "Veterinarian"
   const sidebarBg   = ROLE_ACCENT[role]  || SIDEBAR_BG;
   const activeBg    = ROLE_ACTIVE_BG[role] || 'bg-white/[0.07]';
   const tint        = ROLE_TINT[role] || ROLE_TINT.Farmer;
@@ -3937,7 +3956,7 @@ function App() {
           <div className="flex-1 min-w-0 pt-0.5">
             <span className="text-[1.0625rem] font-extrabold tracking-tight block leading-none">PFUMA/INOTHO</span>
             <span className={`text-[0.6875rem] font-bold uppercase tracking-[0.12em] mt-1.5 block ${tint.text}`}>
-              {role}
+              {roleLabel}
             </span>
           </div>
           <button
@@ -3960,7 +3979,7 @@ function App() {
                   return (
                     <button
                       key={item.tab}
-                      onClick={() => { setActiveTab(item.tab); setIsMobileNavOpen(false); }}
+                      onClick={() => { setDvsTarget(null); setActiveTab(item.tab); setIsMobileNavOpen(false); }}
                       aria-current={isActive ? 'page' : undefined}
                       className={`relative w-full flex items-start gap-3 pl-4 pr-3 py-2.5 rounded-xl transition-colors duration-200 text-left ${
                         isActive ? `${activeBg} text-white` : 'text-white/55 hover:bg-white/[0.05] hover:text-white/90'
@@ -4039,7 +4058,7 @@ function App() {
                   <Pencil size={11} className="text-white/0 group-hover/name:text-white/50 transition shrink-0" aria-hidden="true" />
                 </button>
               )}
-              <p className="text-xs text-yellow-400 font-bold uppercase tracking-wide leading-none mt-0.5">{role}</p>
+              <p className="text-xs text-yellow-400 font-bold uppercase tracking-wide leading-tight mt-0.5">{roleLabel}</p>
             </div>
           </div>
 
@@ -4124,7 +4143,7 @@ function App() {
           <img src={pfumaMark} alt="" className="w-7 h-7 rounded-lg shrink-0 object-cover" />
           <span className="text-[0.9375rem] font-extrabold text-gray-900 tracking-tight">PFUMA/INOTHO</span>
           <span className={`text-[0.625rem] font-bold uppercase tracking-[0.1em] px-2 py-0.5 rounded-full bg-cream text-bark-500`}>
-            {role}
+            {dvs ? 'DVS' : role}
           </span>
           <span className="flex-1" />
         </div>
@@ -4194,7 +4213,8 @@ function App() {
           {activeTab === 'dashboard' && (
             <ErrorBoundary>
               {role === 'Farmer'       && <FarmerDashboard      animals={animals} auditLog={auditLog} inventory={inventory} notifications={notifications} nearbyFarmers={nearbyFarmers} currentUser={currentUser} setActiveTab={setActiveTab} onListAnimal={handleListAnimal} />}
-              {role === 'Veterinarian' && <VeterinarianDashboard animals={animals} notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
+              {role === 'Veterinarian' && dvs === undefined && <div className="p-8"><LoadingState /></div>}
+              {role === 'Veterinarian' && dvs === null && <VeterinarianDashboard animals={animals} notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
               {role === 'Supplier'     && <SupplierDashboard     inventory={inventory} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} onAddStock={openMarketplacePostForm} />}
               {role === 'Buyer'     && <BuyerDashboard     setActiveTab={setActiveTab} currentUser={currentUser} onMessageSeller={requestVetContact} />}
               {role === 'Police'       && <PoliceDashboard       notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
@@ -4212,6 +4232,7 @@ function App() {
           {activeTab === 'collars' && role === 'Farmer' && <ErrorBoundary><Collars currentUser={currentUser} animals={animals} /></ErrorBoundary>}
           {activeTab === 'stolen' && role === 'Police' && <ErrorBoundary><StolenAnimals currentUser={currentUser} /></ErrorBoundary>}
           {activeTab === 'sharedCollars' && role === 'Veterinarian' && <ErrorBoundary><SharedCollars currentUser={currentUser} /></ErrorBoundary>}
+          {dvs && (activeTab === 'dashboard' || activeTab.startsWith('dvs:')) && <ErrorBoundary><DvsWorkspace currentUser={currentUser} dvs={dvs} view={activeTab.replace('dvs:', '')} target={dvsTarget} go={goDvs} message={requestVetContact} /></ErrorBoundary>}
           {activeTab === 'tips'        && <ErrorBoundary><TipsPage role={role} /></ErrorBoundary>}
           {activeTab === 'tradingJournal' && <ErrorBoundary><TradingJournal currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
         </div>
