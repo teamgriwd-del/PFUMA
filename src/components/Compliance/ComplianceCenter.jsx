@@ -11,12 +11,12 @@ import { STAGES, TONE, BLOCKERS, BLOCKER_LABEL, daysUntil } from './complianceDa
 
 // ── SHARED BITS ────────────────────────────────────────────────────────────
 
-const StageChip = ({ stage }) => {
+const StageChip = ({ stage, label }) => {
   const meta = STAGES[stage] || STAGES.reminder;
   const tone = TONE[meta.tone];
   return (
     <span className={`px-2 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${tone.chip}`}>
-      {meta.short}
+      {label || meta.short}
     </span>
   );
 };
@@ -157,9 +157,14 @@ const BlockerForm = ({ caseId, currentUser, onDone, onCancel }) => {
   );
 };
 
+// A vet's permission for one sale stops counting after its review date.
+const allowed = c => !!c.conditional_clearance && !!c.conditional_until && daysUntil(c.conditional_until) >= 0;
+const onDay = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 const FarmerCase = ({ c, currentUser, onChanged }) => {
   const [showBlocker, setShowBlocker] = useState(false);
   const [flash, setFlash] = useState('');
+  const waiting = c.trade_locked && c.vaccinated_event_id;
   const meta = STAGES[c.stage] || STAGES.reminder;
   const tone = TONE[meta.tone];
   const graceLeft = daysUntil(c.stage_due);
@@ -169,10 +174,10 @@ const FarmerCase = ({ c, currentUser, onChanged }) => {
     <div className={`p-4 rounded-2xl border ${tone.card}`}>
       <div className="flex items-start justify-between gap-3">
         <CaseHeader c={c} />
-        <StageChip stage={c.stage} />
+        <StageChip stage={c.stage} label={allowed(c) && 'One sale'} />
       </div>
 
-      <p className={`text-xs font-bold mt-3 leading-snug ${tone.text}`}>{meta.farmer}</p>
+      <p className={`text-xs font-bold mt-3 leading-snug ${tone.text}`}>{allowed(c) ? 'A vet allowed one sale. The vaccination is still owed.' : meta.farmer}</p>
 
       {c.stage === 'notice' && graceLeft !== null && graceLeft >= 0 && (
         <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-red-600">
@@ -188,19 +193,23 @@ const FarmerCase = ({ c, currentUser, onChanged }) => {
       {c.stage === 'penalty' && (
         <div className="mt-3 p-3 bg-white rounded-xl border border-red-200">
           <p className="flex items-center gap-1.5 text-xs font-bold text-red-600 mb-1">
-            <Lock size={12} /> {c.animal_name} cannot be sold right now
+            <Lock size={12} /> {c.vaccinated_event_id ? 'Waiting for a vet to certify' : allowed(c) ? `${c.animal_name} can be sold once` : `${c.animal_name} cannot be sold right now`}
           </p>
           <p className="text-xs text-gray-600 font-medium leading-snug">
-            {c.conditional_clearance
-              ? 'Your vet has granted a conditional clearance — you may sell provided the animal is vaccinated at the point of sale.'
-              : 'Log the vaccination and the lockout lifts immediately. If you cannot get the vaccine, tell us below — the lockout is not meant for that.'}
+            {c.vaccinated_event_id
+              ? `${c.vaccinated_with} recorded for ${new Date(c.vaccinated_on).toLocaleDateString()}. A vet must certify it before ${allowed(c) ? 'this case closes' : 'you can sell this animal'}.`
+              : c.conditional_clearance && !allowed(c)
+              ? "The vet's permission to sell has reached its review date. Ask the vet to review it."
+              : c.conditional_clearance
+              ? `Until ${onDay(c.conditional_until)} a vet allowed one Marketplace sale, if the animal is vaccinated at the point of sale. It covers one listing, and not a transfer code.`
+              : 'Record the vaccination, then a vet certifies it and the lockout lifts. If you cannot get the vaccine, tell us below — the lockout is not meant for that.'}
           </p>
         </div>
       )}
 
       {flash && <p className="mt-3 text-xs font-bold text-pfuma-green bg-green-50 border border-green-200 rounded-xl p-2.5">{flash}</p>}
 
-      {!showBlocker && !['resolved', 'waived'].includes(c.stage) && (
+      {!showBlocker && !waiting && !['resolved', 'waived'].includes(c.stage) && (
         <div className="flex flex-wrap gap-2 mt-3">
           <button
             onClick={() => setShowBlocker(true)}
@@ -231,6 +240,7 @@ const FarmerCase = ({ c, currentUser, onChanged }) => {
 
 const VetCase = ({ c, currentUser, onChanged }) => {
   const [notes, setNotes] = useState('');
+  const [until, setUntil] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const meta = STAGES[c.stage] || STAGES.reminder;
@@ -254,13 +264,14 @@ const VetCase = ({ c, currentUser, onChanged }) => {
   // A lockout is only offered once a notice has actually expired — the button
   // is absent, not just disabled, before that, so it never reads as the
   // default next step.
+  const waiting = c.trade_locked && c.vaccinated_event_id;
   const lockoutReady = c.stage === 'notice' && (graceLeft === null || graceLeft < 0);
 
   return (
     <div className={`p-4 rounded-2xl border ${tone.card}`}>
       <div className="flex items-start justify-between gap-3">
         <CaseHeader c={c} />
-        <StageChip stage={c.stage} />
+        <StageChip stage={c.stage} label={allowed(c) && 'One sale'} />
       </div>
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-gray-500">
@@ -270,7 +281,7 @@ const VetCase = ({ c, currentUser, onChanged }) => {
         {c.vet_name && <span className="text-pfuma-green">Handled by {c.vet_name}</span>}
       </div>
 
-      <p className={`text-xs font-bold mt-2 leading-snug ${tone.text}`}>{meta.vet}</p>
+      <p className={`text-xs font-bold mt-2 leading-snug ${tone.text}`}>{allowed(c) ? 'One sale allowed. The vaccination is still owed.' : meta.vet}</p>
 
       {c.blocker_reason && (
         <div className="mt-3 p-3 bg-white rounded-xl border border-blue-200">
@@ -290,28 +301,50 @@ const VetCase = ({ c, currentUser, onChanged }) => {
         </p>
       )}
 
-      {!['resolved', 'waived'].includes(c.stage) && (
+      {waiting && (
+        <div className="mt-3 p-3 bg-white rounded-xl border border-gray-200">
+          <p className="flex items-center gap-1.5 text-xs font-bold text-gray-800 mb-1"><Syringe size={12} /> Vaccination waiting for a vet's certificate</p>
+          <p className="text-xs text-gray-600 font-medium leading-snug">
+            {c.vaccinated_with}, {new Date(c.vaccinated_on).toLocaleDateString()}, recorded by {c.vaccinated_by || 'the farmer'}. {c.vaccinated_notes}
+          </p>
+          {!c.can_unlock && <p className="mt-1 text-xs font-bold text-gray-500">A district or provincial vet must certify this.</p>}
+        </div>
+      )}
+
+      {c.can_act && !['resolved', 'waived'].includes(c.stage) && (
         <>
           <textarea
             value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-            placeholder="What you found on follow-up — recorded on the case and visible to the farmer"
+            placeholder={waiting ? 'How you checked it, e.g. batch number or farm visit. The farmer sees this.' : 'What you found on follow-up — recorded on the case and visible to the farmer'}
             className="mt-3 w-full text-xs font-medium border border-gray-200 rounded-xl p-3 bg-white focus:outline-none focus:border-pfuma-green"
           />
           {error && <p className="mt-2 text-xs font-bold text-red-600">{error}</p>}
 
           <div className="flex flex-wrap gap-2 mt-2">
+            {waiting && c.can_unlock && (
+              <>
+                <button onClick={() => act('certify', { event_id: c.vaccinated_event_id })} disabled={busy}
+                  className="px-3 py-2 bg-pfuma-green text-white rounded-xl text-xs font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-1.5">
+                  <CheckCircle size={12} /> Certify and unblock
+                </button>
+                <button onClick={() => act('refuse_record', { event_id: c.vaccinated_event_id })} disabled={busy}
+                  className="px-3 py-2 bg-white border-2 border-gray-200 rounded-xl text-xs font-bold uppercase tracking-wider text-gray-600 disabled:opacity-50">
+                  Can't certify
+                </button>
+              </>
+            )}
             {!c.vet_id && (
               <button onClick={() => act('claim')} disabled={busy}
                 className="px-3 py-2 bg-white border-2 border-gray-200 rounded-xl text-xs font-bold uppercase tracking-wider text-gray-600 hover:border-pfuma-green disabled:opacity-50">
                 Take this on
               </button>
             )}
-            {c.blocker_reason && (
+            {c.blocker_reason && !waiting && (
               <>
-                <button onClick={() => act('accept_deferral')} disabled={busy}
+                {c.can_unlock && <button onClick={() => act('accept_deferral')} disabled={busy}
                   className="px-3 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold uppercase tracking-wider disabled:opacity-50">
                   Accept blocker — pause
-                </button>
+                </button>}
                 <button onClick={() => act('reject_deferral')} disabled={busy}
                   className="px-3 py-2 bg-white border-2 border-gray-200 rounded-xl text-xs font-bold uppercase tracking-wider text-gray-600 disabled:opacity-50">
                   Reject blocker
@@ -330,16 +363,26 @@ const VetCase = ({ c, currentUser, onChanged }) => {
                 <Lock size={12} /> Apply trade lockout
               </button>
             )}
-            {c.stage === 'penalty' && !c.conditional_clearance && (
-              <button onClick={() => act('conditional_clearance')} disabled={busy}
+            {c.conditional_clearance && c.can_unlock && (
+              <div className="w-full flex flex-wrap items-center gap-2 text-xs font-semibold text-gray-700">
+                {c.conditional_until ? `One Marketplace sale allowed until ${onDay(c.conditional_until)}.` : 'Permission to sell has no review date, so it is not in force.'}
+                <button onClick={() => act('revoke_clearance')} disabled={busy} className="px-3 py-2 bg-white border-2 border-red-200 rounded-xl text-red-700 disabled:opacity-50">End this permission</button>
+              </div>
+            )}
+            {c.stage === 'penalty' && !waiting && c.can_unlock && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">Review date
+                <input type="date" value={until} onChange={e => setUntil(e.target.value)} className="border border-gray-200 rounded-xl px-2 py-1.5 bg-white" /></label>
+            )}
+            {c.stage === 'penalty' && !waiting && c.can_unlock && (
+              <button onClick={() => act('conditional_clearance', { until })} disabled={busy || !until}
                 className="px-3 py-2 bg-white border-2 border-gray-200 rounded-xl text-xs font-bold uppercase tracking-wider text-gray-600 disabled:opacity-50 flex items-center gap-1.5">
-                <Unlock size={12} /> Allow sale with vaccination at point of sale
+                <Unlock size={12} /> {c.conditional_clearance ? 'Confirm for a new date or listing' : 'Allow one sale, vaccinated at the point of sale'}
               </button>
             )}
-            <button onClick={() => act('waive')} disabled={busy}
+            {!waiting && c.can_unlock && <button onClick={() => act('waive')} disabled={busy}
               className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-gray-400 hover:text-gray-600 disabled:opacity-50">
               Doesn't apply — waive
-            </button>
+            </button>}
           </div>
         </>
       )}
@@ -375,8 +418,8 @@ const ComplianceCenter = ({ currentUser }) => {
   useEffect(() => { load(); }, [load]);
 
   const byStage = (s) => cases.filter(c => c.stage === s);
-  const locked = cases.filter(c => c.trade_locked && !c.conditional_clearance);
-  const needsVet = cases.filter(c => ['vet_followup', 'notice'].includes(c.stage) || c.blocker_reason);
+  const locked = cases.filter(c => c.trade_locked && !allowed(c));
+  const needsVet = cases.filter(c => ['vet_followup', 'notice'].includes(c.stage) || c.blocker_reason || (c.trade_locked && c.vaccinated_event_id));
 
   const Stat = ({ icon: Icon, label, value, tone }) => (
     <div className={`p-4 rounded-2xl border ${TONE[tone].card}`}>
@@ -396,7 +439,7 @@ const ComplianceCenter = ({ currentUser }) => {
         title={isVet ? 'Follow-up queue' : 'Your vaccination follow-ups'}
         sub={isVet
           ? 'Animals whose mandatory vaccinations are overdue in your province. The system flags and reminds; issuing a notice or a trade lockout is your decision, never an automatic one.'
-          : 'A missed mandatory vaccination opens a case here. Log the shot and it closes itself. If something is stopping you — no vaccine in stock, no vet nearby, no money this month — say so and the clock pauses with no penalty.'}
+          : 'A missed mandatory vaccination opens a case here. Log the shot and it closes itself, unless a vet has blocked the animal from sale. Then a vet must certify it. If something is stopping you — no vaccine in stock, no vet nearby, no money this month — say so and the clock pauses with no penalty.'}
       />
 
       <div className="p-6 xl:p-8">
@@ -409,7 +452,7 @@ const ComplianceCenter = ({ currentUser }) => {
               <li><b className="text-gray-800">1. Reminder</b> — you have a week to log it yourself. Nothing else happens.</li>
               <li><b className="text-gray-800">2. Vet follow-up</b> — a vet in your province is asked to reach you.</li>
               <li><b className="text-gray-800">3. Formal notice</b> — a vet issues it after speaking to you, with 14 days to act.</li>
-              <li><b className="text-gray-800">4. Trade lockout</b> — that <i>one animal</i> can't be sold until the shot is logged. No fine, ever. Your other stock, feed and produce keep trading.</li>
+              <li><b className="text-gray-800">4. Trade lockout</b> — that <i>one animal</i> can't be sold until the shot is recorded and a vet certifies it. No fine, ever. Your other stock, feed and produce keep trading.</li>
             </ol>
             <p className="mt-2.5 text-xs font-bold text-pfuma-green leading-snug">
               At any stage, "I can't vaccinate" pauses everything. Reporting a real blocker is not an offence — it's how the vaccine gets to you.

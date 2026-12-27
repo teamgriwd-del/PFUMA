@@ -18,6 +18,14 @@ import { HEALTH_PROTOCOLS } from '../data/healthData';
 
 // A real uploaded photo is a relative /uploads/... path; a species stock
 // fallback (assigned server-side) is already a full URL.
+// A record counts as this vaccine if it carries its name, or its name and a dose label.
+// "FMD Vaccine not given" is a note. Mirrors is_dose() in backend/protocols.py.
+const DOSE_LABEL = /^\s*\((annual|booster|repeat|(first|second|third|1st|2nd|3rd)( dose)?|dose \d)\)$/;
+const isDose = (eventType, name) => {
+  const text = (eventType || '').trim().toLowerCase(), n = name.toLowerCase();
+  return text === n || (text.startsWith(n) && DOSE_LABEL.test(text.slice(n.length)));
+};
+
 const resolveImageUrl = (url) => (url && url.startsWith('/uploads/')) ? `${API}${url}` : url;
 
 // Offline/first-paint fallback only — the live per-kg rate comes from the
@@ -237,7 +245,7 @@ function FarmerDashboard({ currentUser, navigation }) {
         const res = await authFetch(currentUser, '/health-events');
         if (res.ok) setHealthLog((await res.json()).map(e => ({
           animalId: e.animal_id, eventType: e.event_type,
-          eventDate: e.event_date, nextDueDate: e.next_due_date,
+          eventDate: e.event_date, nextDueDate: e.next_due_date, refused: !!e.refused_at,
         })));
       } catch { /* offline */ }
       try {
@@ -299,7 +307,7 @@ function FarmerDashboard({ currentUser, navigation }) {
         if (now <= due) return;
 
         const logged = animalLog
-          .filter(e => e.eventType?.toLowerCase().startsWith(v.name.toLowerCase()))
+          .filter(e => !e.refused && isDose(e.eventType, v.name))
           .sort((x, y) => new Date(y.eventDate) - new Date(x.eventDate))[0];
         if (!logged) { rows.push({ animal: a.name, vaccine: v.name }); return; }
         if (logged.nextDueDate && new Date(logged.nextDueDate) < now) {

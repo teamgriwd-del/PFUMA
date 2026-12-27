@@ -17,6 +17,7 @@ import datetime
 from flask import g, jsonify, request
 
 import collars as col_mod
+import officers
 
 TRAIL_BEFORE = datetime.timedelta(hours=24)   # trail starts this long before "last seen"
 TRACK_MINUTES = 30
@@ -72,6 +73,17 @@ def open_report(c, animal_id):
 
 STOLEN_BLOCK = ("This animal has been reported stolen. It can't be sold, cleared, transferred or moved until the "
                 "report is closed.")
+
+
+def stolen(c, animal_id):
+    """Why the police side stops this animal being traded or moved, or None.
+    Either the farmer reported it here, or a station has it on an open case."""
+    if open_report(c, animal_id):
+        return STOLEN_BLOCK
+    import zrp
+    k = zrp.on_case(c, animal_id)
+    return k and (f"This animal is on an open police case at {k['station']}. It can't be sold, cleared, transferred or moved until "
+                  "that station releases it. If you withdrew your report or have the animal back, ask them to confirm it.")
 
 
 def _clean(v):
@@ -130,12 +142,21 @@ def _report_view(c, r, for_police):
     v['animal'] = {k: a.get(k) for k in ('name', 'tag_id', 'brand_id', 'species', 'breed', 'image_url')}
     v['farmer'] = {'name': a.get('full_name'), 'phone': a.get('phone'), 'province': a.get('province'),
                    'district': a.get('district'), 'farm': a.get('org_name')}
+    if for_police:
+        import zrp
+        k = zrp.report_case(c, r['id'], lock=False)
+        v['station'] = k and k['station']
+        if officers.oversees():
+            v['farmer'].update(name=None, phone=None, farm=None)
+            v.update(details=None, close_note=None, last_seen_place=None, read_only=True)
     v['collar'] = _collar_summary(c, r['collar_id'], for_police) if r['status'] == 'open' or not for_police else None
     if r['handled_by']:
         c.execute("SELECT full_name FROM users WHERE id=%s", (r['handled_by'],))
         h = c.fetchone()
         v['handled_by'] = h['full_name'] if h else None
     if not for_police:
+        import zrp
+        v['station_case'] = zrp.for_farmer(c, r['id'])
         # The farmer sees who looked at their animal's trail.
         c.execute("""SELECT l.action, l.at, u.full_name, l.role FROM theft_report_log l JOIN users u ON u.id=l.user_id
                       WHERE l.report_id=%s ORDER BY l.id DESC LIMIT 50""", (r['id'],))
@@ -144,12 +165,37 @@ def _report_view(c, r, for_police):
     return v
 
 
+def close_report(c, r, status, user, note, create_notification):
+    """Closes an open report as recovered or withdrawn. The caller holds the row lock."""
+    police = _is_police(user)
+    c.execute("""UPDATE theft_reports SET status=%s, closed_at=NOW(), closed_utc=UTC_TIMESTAMP(), closed_by=%s, close_note=%s
+                  WHERE id=%s AND status='open'""", (status, user['id'], note, r['id']))
+    _log(c, r['id'], status)
+    import zrp   # keeps the station's case in step
+    zrp.theft_closed(c, r['id'], status)
+    if r['collar_id']:   # stop live tracking: back to the farmer's own setting
+        c.execute("SELECT * FROM collars WHERE id=%s", (r['collar_id'],))
+        collar = c.fetchone()
+        if collar and collar['live_minutes']:
+            c.execute("UPDATE collars SET live_until=NULL, live_minutes=NULL WHERE id=%s", (collar['id'],))
+            col_mod.queue_preset(c, collar['id'], collar['preset'])
+    if police:
+        create_notification(c, r['farmer_id'], 'stock_theft', '✅ Your animal was recovered',
+                            f"{user['full_name']} marked it recovered.{' ' + note if note else ''}",
+                            animal_id=r['animal_id'])
+    elif r['handled_by']:
+        create_notification(c, r['handled_by'], 'stock_theft', f'Theft report {status}',
+                            f"The farmer marked their theft report {status}.", animal_id=r['animal_id'])
+
+
 def register(app, get_db, require_auth, require_role, create_notification):
 
     def notify_police(c, province, title, message, animal_id):
-        """Police with jurisdiction over the farm's province, plus national-tier police."""
+        """Police with jurisdiction over the farm's province, plus national-tier police.
+        A demo farmer's report only reaches demo police, and a real one never does."""
         c.execute("""SELECT id FROM users WHERE role='Police' AND verification_status='verified'
-                       AND (officer_tier='national' OR COALESCE(jurisdiction_province, province)=%s)""", (province,))
+                       AND (officer_tier='national' OR COALESCE(jurisdiction_province, province)=%s) AND (avatar_seed <=> %s) = %s""",
+                  (province, officers.DEMO_MARKER, officers.is_demo(g.current_user)))
         for p in c.fetchall():
             create_notification(c, p['id'], 'stock_theft', title[:150], message[:300], animal_id=animal_id)
 
@@ -166,7 +212,11 @@ def register(app, get_db, require_auth, require_role, create_notification):
             db.close(); return jsonify({"error": "Animal not found"}), 404
         # Lock the animal row so two quick taps (or a report racing a bid being
         # accepted) can't both pass the "already reported?" check.
-        c.execute("SELECT id FROM animals WHERE id=%s FOR UPDATE", (animal_id,))
+        # Ending the transaction first means the reads after the lock are current.
+        db.rollback()
+        c.execute("SELECT owner_id FROM animals WHERE id=%s FOR UPDATE", (animal_id,))
+        if (c.fetchone() or {}).get('owner_id') != g.current_user['id']:
+            db.close(); return jsonify({"error": "Animal not found"}), 404
         if open_report(c, animal_id):
             db.close(); return jsonify({"error": "This animal is already reported stolen"}), 409
         last_seen = None
@@ -186,6 +236,8 @@ def register(app, get_db, require_auth, require_role, create_notification):
                    (d.get('last_seen_place') or '').strip()[:160] or None, (d.get('details') or '').strip()[:2000] or None))
         rid = c.lastrowid
         _log(c, rid, 'reported')
+        import zrp
+        zrp.link_report(c, animal_id, rid)      # a station may already have this animal on a case
         tracking = ''
         if collar:
             # Make the collar as findable as possible: resume it if paused, then track live.
@@ -211,8 +263,9 @@ def register(app, get_db, require_auth, require_role, create_notification):
         user = g.current_user
         db = get_db(); c = db.cursor()
         if _is_police(user):
-            c.execute("""SELECT * FROM theft_reports WHERE status='open'
-                            OR closed_at > NOW() - INTERVAL 30 DAY ORDER BY status='open' DESC, reported_at DESC LIMIT 200""")
+            w, args = officers.world(user)
+            c.execute(f"""SELECT r.* FROM theft_reports r JOIN users u ON u.id=r.farmer_id WHERE {w} AND (r.status='open'
+                            OR r.closed_at > NOW() - INTERVAL 30 DAY) ORDER BY r.status='open' DESC, r.reported_at DESC LIMIT 200""", args)
             police = True
         elif user['role'] == 'Farmer':
             c.execute("SELECT * FROM theft_reports WHERE farmer_id=%s ORDER BY reported_at DESC LIMIT 100", (user['id'],))
@@ -293,13 +346,20 @@ def register(app, get_db, require_auth, require_role, create_notification):
         Farmer: mark recovered, or withdraw (found it / reported by mistake)."""
         d = request.json or {}
         db = get_db(); c = db.cursor()
-        r = _get(c, report_id)
-        if not r:
+        if not _get(c, report_id):
             db.close(); return jsonify({"error": "Not found"}), 404
+        c.execute("SELECT * FROM theft_reports WHERE id=%s FOR UPDATE", (report_id,))
+        r = c.fetchone()
         if r['status'] != 'open':
             db.close(); return jsonify({"error": "This report is already closed"}), 409
         user = g.current_user
         police = _is_police(user)
+        import zrp
+        k = zrp.report_case(c, report_id)
+        if k and police:      # the case has one owner; this page must not change it from the side
+            db.close(); return jsonify({"error": f"{k['station']} has this on a case. That station records what happens to the animal."}), 409
+        if k and k['held'] and d.get('status'):
+            db.close(); return jsonify({"error": f"The police are holding this animal at {k['held_at']}. The report closes when they hand it back to you."}), 409
         if 'police_case_no' in d:
             if not police:
                 db.close(); return jsonify({"error": "Only the police can set the case number"}), 403
@@ -314,22 +374,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
             if status not in ('recovered', 'withdrawn') or (status == 'withdrawn' and police):
                 db.close(); return jsonify({"error": "status must be 'recovered' (or 'withdrawn' by the farmer)"}), 400
             note = (d.get('note') or '').strip()[:300] or None
-            c.execute("""UPDATE theft_reports SET status=%s, closed_at=NOW(), closed_utc=UTC_TIMESTAMP(), closed_by=%s, close_note=%s
-                          WHERE id=%s AND status='open'""", (status, user['id'], note, report_id))
-            _log(c, report_id, status)
-            if r['collar_id']:   # stop live tracking: back to the farmer's own setting
-                c.execute("SELECT * FROM collars WHERE id=%s", (r['collar_id'],))
-                collar = c.fetchone()
-                if collar and collar['live_minutes']:
-                    c.execute("UPDATE collars SET live_until=NULL, live_minutes=NULL WHERE id=%s", (collar['id'],))
-                    col_mod.queue_preset(c, collar['id'], collar['preset'])
-            if police:
-                create_notification(c, r['farmer_id'], 'stock_theft', '✅ Your animal was recovered',
-                                    f"{user['full_name']} marked it recovered.{' ' + note if note else ''}",
-                                    animal_id=r['animal_id'])
-            elif r['handled_by']:
-                create_notification(c, r['handled_by'], 'stock_theft', f'Theft report {status}',
-                                    f"The farmer marked their theft report {status}.", animal_id=r['animal_id'])
+            close_report(c, r, status, user, note, create_notification)
         db.commit()
         c.execute("SELECT * FROM theft_reports WHERE id=%s", (report_id,))
         out = _report_view(c, c.fetchone(), police)

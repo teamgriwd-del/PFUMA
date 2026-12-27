@@ -29,8 +29,8 @@ export const STAGES = {
     label: 'Trade Lockout',
     short: 'Locked',
     tone: 'red',
-    farmer: 'This animal cannot be listed or cleared for sale until the vaccination is logged. Your other animals and produce are not affected.',
-    vet: 'Locked out of trade. Lifts automatically the moment the vaccination is recorded.',
+    farmer: 'This animal cannot be listed or cleared for sale until the vaccination is recorded and a vet certifies it. Your other animals and produce are not affected.',
+    vet: 'Locked out of trade until a vet certifies the vaccination.',
   },
   deferred: {
     label: 'Paused — blocker reported',

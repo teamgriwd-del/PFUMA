@@ -71,6 +71,13 @@ export default function StolenCard({ animal, currentUser, onChanged }) {
             {report.collar.removed ? '. It says it was taken off the animal.' : '.'}</p>
         )}
         <p className="text-xs text-red-800 mt-1">While open, it can&apos;t be sold, cleared, transferred or given a movement permit, and its collar stays on and tracking.</p>
+        {report.station_case && (
+          <div className="mt-3 rounded-xl bg-white p-3 text-sm text-gray-900" data-testid="station-case">
+            <p className="font-bold">{report.station_case.station}</p>
+            <p>{[report.station_case.stage, report.station_case.rrb_no && `RRB ${report.station_case.rrb_no}`, report.station_case.cr_no && `CR ${report.station_case.cr_no}`].filter(Boolean).join(', ')}</p>
+            {report.station_case.updates.map((u, i) => <p key={i} className="mt-2 border-t border-gray-200 pt-2">{u.message}<span className="block text-xs text-gray-600">{new Date(u.sent_at).toLocaleString()}</span></p>)}
+          </div>
+        )}
         {looks.length > 0 && (
           <details className="mt-2 text-xs text-red-900">
             <summary className="cursor-pointer font-semibold">The police looked at it {looks.length} time{looks.length === 1 ? '' : 's'}</summary>
@@ -78,13 +85,14 @@ export default function StolenCard({ animal, currentUser, onChanged }) {
           </details>
         )}
         {error && <p className="text-xs font-semibold text-red-700 mt-2">{error}</p>}
-        <div className="flex flex-wrap gap-2 mt-3">
+        {report.station_case?.held_at ? <p className="mt-3 text-sm font-semibold text-red-900">The police are holding {animal.name} at {report.station_case.held_at}. This report closes when they hand it back to you.</p> : <div className="flex flex-wrap gap-2 mt-3">
+          {report.station_case && <p className="w-full text-xs text-gray-700">If you close this report, {report.station_case.station} still has to confirm it before {animal.name} can be sold.</p>}
           <button onClick={() => close('recovered')} disabled={busy}
             className="px-4 py-2 bg-green-700 text-white rounded-lg font-bold text-xs uppercase disabled:opacity-50 inline-flex items-center gap-1.5">
             <CheckCircle2 size={14} />It&apos;s back: recovered</button>
           <button onClick={() => close('withdrawn')} disabled={busy}
             className="px-4 py-2 bg-white border-2 border-red-200 text-red-800 rounded-lg font-bold text-xs uppercase disabled:opacity-50">Withdraw report</button>
-        </div>
+        </div>}
       </div>
     );
   }

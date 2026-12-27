@@ -96,26 +96,26 @@ export default function StolenAnimals({ currentUser }) {
                 <h2 className="text-xl font-bold text-gray-900">{report.animal.name || report.animal.tag_id}</h2>
                 <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 mt-2 text-sm">
                   <div><dt className="text-xs text-gray-500">Animal</dt><dd>{report.animal.species}{report.animal.breed ? `, ${report.animal.breed}` : ''}{report.animal.tag_id ? ` · tag ${report.animal.tag_id}` : ''}{report.animal.brand_id ? ` · brand ${report.animal.brand_id}` : ''}</dd></div>
-                  <div><dt className="text-xs text-gray-500">Farmer</dt><dd>{report.farmer.name} · <a className="text-bark-600 font-semibold inline-flex items-center gap-1" href={`tel:${report.farmer.phone}`}><Phone size={12} />{report.farmer.phone}</a></dd></div>
+                  <div><dt className="text-xs text-gray-500">Farmer</dt><dd>{!report.farmer.name ? 'Shown to the stations' : <>{report.farmer.name} · <a className="text-bark-600 font-semibold inline-flex items-center gap-1" href={`tel:${report.farmer.phone}`}><Phone size={12} />{report.farmer.phone}</a></>}</dd></div>
                   <div><dt className="text-xs text-gray-500">Farm</dt><dd>{[report.farmer.farm, report.farmer.district, report.farmer.province].filter(Boolean).join(', ') || '–'}</dd></div>
                   <div><dt className="text-xs text-gray-500">Last seen</dt><dd>{report.last_seen_at ? fmtUtc(report.last_seen_at) : '–'}{report.last_seen_place ? `, ${report.last_seen_place}` : ''}</dd></div>
                 </dl>
                 {report.details && <p className="text-sm text-gray-700 mt-2 bg-gray-50 rounded-lg p-2.5">{report.details}</p>}
-                <div className="flex flex-wrap items-end gap-2 mt-4">
+                {report.station ? <p className="mt-4 text-sm font-semibold text-gray-900">{report.station} has this on a case and records what happens to the animal.</p> : !report.read_only && <div className="flex flex-wrap items-end gap-2 mt-4">
                   <label className="text-xs font-semibold text-gray-700">ZRP case number
                     <input value={caseNo} onChange={e => setCaseNo(e.target.value)} placeholder="e.g. CR 123/12/26"
                       className="block border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm mt-0.5 w-44" aria-label="Case number" /></label>
                   <button className={`${btn} bg-gray-800 text-white`} disabled={busy}
                     onClick={() => act(`/theft-reports/${report.id}`, 'PATCH', { police_case_no: caseNo }, 'Saved. The farmer was told you are handling it.')}>
                     {report.handled_by ? 'Update case' : 'Take the case'}</button>
-                  {report.collar && (
-                    <button className={`${btn} bg-red-700 text-white`} disabled={busy} onClick={() => act(`/theft-reports/${report.id}/track`, 'POST')}>
-                      <Radio size={14} />Track live (30 min)</button>
-                  )}
                   <button className={`${btn} bg-green-700 text-white`} disabled={busy}
                     onClick={() => { if (window.confirm('Mark this animal recovered? The report closes and you stop seeing its collar.')) act(`/theft-reports/${report.id}`, 'PATCH', { status: 'recovered' }, 'Marked recovered. The farmer was told.'); }}>
                     <CheckCircle2 size={14} />Recovered</button>
-                </div>
+                </div>}
+                {report.collar && report.status === 'open' && !report.read_only && (
+                  <button className={`${btn} mt-3 bg-red-700 text-white`} disabled={busy} onClick={() => act(`/theft-reports/${report.id}/track`, 'POST')}>
+                    <Radio size={14} />Track live (30 min)</button>
+                )}
                 {msg && <p className="text-sm font-semibold text-gray-800 mt-2">{msg}</p>}
                 {report.handled_by && <p className="text-xs text-gray-500 mt-2">Handled by {report.handled_by}.</p>}
               </div>

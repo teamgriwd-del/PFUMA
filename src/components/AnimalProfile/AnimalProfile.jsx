@@ -10,6 +10,8 @@ import LifecycleTimeline from './LifecycleTimeline';
 import { BatteryGauge } from '../Collars/Power';
 import Lightbox from '../Lightbox';
 import StolenCard from '../Theft/StolenCard';
+import GroupRecord, { unsentJob } from '../Herd/GroupRecord';
+import ImportHerd from '../Herd/ImportHerd';
 import { API } from '../../config';
 import { Hero, Button, StatusBadge, EmptyState, SearchInput, FilterSelect, FilterBar, Tips } from '../ui';
 import { photo, speciesPhoto } from '../../theme/imagery';
@@ -702,6 +704,8 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
   const [isRegistering,    setIsRegistering]    = useState(false);
   const [isPassportOpen,   setIsPassportOpen]   = useState(false);
   const [isClaiming,       setIsClaiming]       = useState(false);
+  const [herdTool,         setHerdTool]         = useState(null); // 'record' | 'import'
+  const [showing,          setShowing]          = useState(60);   // cards drawn; a herd of 1,000 would freeze a phone
   const [activeTab,        setActiveTab]        = useState('lifecycle');
   const [uploadingPhotos,  setUploadingPhotos]  = useState(false);
   const [lightboxIndex,    setLightboxIndex]    = useState(null); // null = closed
@@ -969,7 +973,7 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
   // name, its ear tag, and its breed.
   const q = query.trim().toLowerCase();
   const matches = (a) => {
-    if (q && ![a.name, a.tagId, a.breed].some(v => String(v || '').toLowerCase().includes(q))) return false;
+    if (q && ![a.name, a.tagId, a.rfid, a.breed].some(v => String(v || '').toLowerCase().includes(q))) return false;
     if (speciesFilt !== 'All species' && a.species !== speciesFilt) return false;
     if (marketFilt === 'On marketplace'      && a.marketplaceStatus !== 'available') return false;
     if (marketFilt === 'Awaiting clearance'  && a.marketplaceStatus !== 'pending_clearance') return false;
@@ -979,6 +983,7 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
   const filtered      = animals.filter(matches);
   const activeAnimals = filtered.filter(a => a.marketplaceStatus !== 'sold');
   const soldAnimals   = filtered.filter(a => a.marketplaceStatus === 'sold');
+  const isFarmer      = currentUser?.role === 'Farmer';
   const isFiltering   = Boolean(q) || speciesFilt !== 'All species' || marketFilt !== 'All statuses';
   // Only species actually present are offered — an empty "Sheep" filter is
   // a dead end, not a feature.
@@ -1024,7 +1029,7 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-2">
               <span data-tabular className="text-[0.6875rem] font-bold text-bark-600 bg-cream px-2 py-0.5 rounded tracking-wide">
-                {a.tagId || 'No tag'}
+                {a.tagId || (a.rfid ? `RFID ${a.rfid}` : 'No tag')}
               </span>
               <span className="text-[0.6875rem] font-semibold text-gray-500">{a.species}</span>
               {marketLabel && <StatusBadge status={marketLabel} tone={marketTone} size="sm" />}
@@ -1043,7 +1048,7 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
               <span className="text-gray-300" aria-hidden="true">·</span>
               <span data-tabular>{a.age}</span>
               <span className="text-gray-300" aria-hidden="true">·</span>
-              <span data-tabular>{a.currentWeight} kg</span>
+              <span data-tabular>{Number(a.currentWeight) > 0 ? `${a.currentWeight} kg` : 'Not weighed'}</span>
               {logs > 0 && (
                 <>
                   <span className="text-gray-300" aria-hidden="true">·</span>
@@ -1055,7 +1060,7 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
 
           <div className="text-right shrink-0 hidden sm:block">
             <p className="text-[0.6875rem] text-gray-500 font-semibold uppercase tracking-[0.1em]">Est. value</p>
-            <p data-tabular className="pf-display text-lg text-gray-900 mt-1">${calculateValue(a, auditLog)}</p>
+            <p data-tabular className="pf-display text-lg text-gray-900 mt-1">{Number(a.currentWeight) > 0 ? `$${calculateValue(a, auditLog)}` : '–'}</p>
           </div>
           <ChevronRight size={18} className="text-gray-300 group-hover:text-bark-500 group-hover:translate-x-0.5 transition-all shrink-0" aria-hidden="true" />
         </div>
@@ -1102,7 +1107,9 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
                 <span className="text-sm font-medium text-gray-500 ml-2 tracking-normal">of {animals.length}</span>
               )}
             </h3>
-            <div className="flex gap-2.5">
+            <div className="flex flex-wrap gap-2.5">
+              {isFarmer && activeAnimals.length > 1 && <Button variant="secondary" onClick={() => setHerdTool('record')}>{unsentJob(currentUser?.id) ? '1 job not sent' : 'Record for many'}</Button>}
+              {isFarmer && <Button variant="secondary" onClick={() => setHerdTool('import')}>Import herd</Button>}
               <Button variant="secondary" icon={Users} onClick={() => setIsClaiming(true)}>Claim animal</Button>
               <Button icon={PlusCircle} onClick={() => setIsRegistering(true)}>Add animal</Button>
             </div>
@@ -1146,6 +1153,8 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
             </FilterBar>
           )}
 
+          {herdTool === 'record' && <GroupRecord animals={animals} userId={currentUser?.id} token={currentUser?.token} onClose={() => setHerdTool(null)} onSaved={onAnimalsChanged} />}
+          {herdTool === 'import' && <ImportHerd token={currentUser?.token} onClose={() => setHerdTool(null)} onSaved={onAnimalsChanged} />}
           {isClaiming && (
             <ClaimAnimalModal
               currentUser={currentUser}
@@ -1191,7 +1200,12 @@ const AnimalProfile = ({ animals, onAddAnimal, onAddAnimalPhotos, auditLog, onLi
                   )}
                 </div>
               ) : (
-                activeAnimals.map(a => renderAnimalCard(a))
+                <>
+                  {activeAnimals.slice(0, showing).map(a => renderAnimalCard(a))}
+                  {activeAnimals.length > showing && (
+                    <Button variant="secondary" className="w-full" onClick={() => setShowing(n => n + 60)}>Show more ({activeAnimals.length - showing} left)</Button>
+                  )}
+                </>
               )}
 
               {soldAnimals.length > 0 && (

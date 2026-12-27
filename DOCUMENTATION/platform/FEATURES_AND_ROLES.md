@@ -46,6 +46,22 @@ movement permits (`movement-permits/*`) for cross-district sales. Police account
 self-service** — they're provisioned out-of-band by an existing verified officer, the same way the
 real Zimbabwe Republic Police onboards units.
 
+An officer with a dated ZRP posting (`zrp_postings`) gets a workspace for that post, beside the
+ordinary police pages (`backend/zrp.py`, `src/components/ZRP/`):
+
+- **Station team:** check a clearance, permit and ear tags (also without signal), record reports and animals secured.
+- **Officer or Member in Charge:** review and give out cases, approve messages to farmers, hand animals back, sign month-end lists.
+- **District, province, national:** the same cases added up by place, with a printed comparison. Province and national don't see farmers' names or phone numbers in these cases.
+
+An animal on an open police case can't be sold, cleared, transferred or moved, and a farmer can't close a
+report while police hold the animal. If a farmer withdraws a report earlier, the animal
+stays blocked until the station's Officer in Charge releases it. A clearance is signed once, by a station in the seller's district.
+Provincial and national posts see counts and references, not farmers' names. Compared figures come from
+signed month-end lists; later reports are shown separately.
+
+Police numbers (RRB, CR, court) are typed in, never created. PFUMA isn't connected to any police
+system, and ZRP hasn't confirmed these screens.
+
 
 ### Admin (hidden role)
 Not discoverable by non-admins (protected routes 404 instead of 403 for non-admins, so the role's
@@ -62,6 +78,9 @@ ownership, photos, health timeline (`animals/<id>/timeline`), and an estimated m
 computed from weight, species, and health history — fed by the automated market-rate scanner
 (`market-rates`, `admin/market-rates/scan`), not a static number.
 
+Farmers with many animals can use **Import herd** (paste from a spreadsheet, or a CSV file) and **Record for many**
+(one dipping, vaccination or treatment saved to every animal chosen, `herd/*`).
+
 ### Marketplace + Sale Clearance
 Listings (`listings`) span livestock, feed, produce, medicine and equipment. A livestock listing
 tied to a registered animal starts `pending_clearance` and is invisible to buyers until police
@@ -72,7 +91,8 @@ permit is issued (`movement-permits/<id>/issue`). Buying flow includes bidding
 
 ### Health & Compliance Lifecycle
 Automated countdowns for vaccination/weaning/gestation, colour-coded overdue/due-today/upcoming
-status, a compliance case system (`compliance/cases`, with a defer action for vets), and
+status, a compliance case system (`compliance/cases`, with a defer action for vets; an animal a vet has blocked from sale
+stays blocked until a district or provincial vet, or a verified vet in the farmer's province, certifies the vaccination), and
 medication recommendations that a vet or farmer can mark administered.
 
 ### Outbreak Reporting & Verification

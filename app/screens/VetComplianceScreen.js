@@ -14,7 +14,7 @@ const STAGES = {
   reminder:     { short: 'Overdue', tone: 'amber',  vet: 'Overdue and still with the farmer. A vet is pulled in automatically after 7 days.' },
   vet_followup: { short: 'With vet', tone: 'orange', vet: 'Yours to chase. Contact the farmer before issuing anything formal.' },
   notice:       { short: 'Notice',  tone: 'red',    vet: 'Notice issued. A trade lockout only becomes available once the grace period runs out.' },
-  penalty:      { short: 'Locked',  tone: 'red',    vet: 'Locked out of trade. Lifts automatically the moment the vaccination is recorded.' },
+  penalty:      { short: 'Locked',  tone: 'red',    vet: 'Locked out of trade until a vet certifies the vaccination.' },
   deferred:     { short: 'Paused',  tone: 'blue',   vet: 'Farmer reported something stopping them. Accept it, or reject it with a reason.' },
   resolved:     { short: 'Done',    tone: 'green',  vet: 'Closed — the shot was logged.' },
   waived:       { short: 'Waived',  tone: 'gray',   vet: 'Waived by a vet.' },
@@ -39,12 +39,17 @@ const daysUntil = (date) => {
   return Math.ceil((d - new Date()) / 86400000);
 };
 
+// A vet's permission for one sale stops counting after its review date.
+const allowed = (c) => !!c.conditional_clearance && !!c.conditional_until && daysUntil(c.conditional_until) >= 0;
+
 function VetCase({ c, currentUser, onChanged }) {
   const [notes, setNotes] = useState('');
+  const [until, setUntil] = useState('');
   const [busy, setBusy] = useState(false);
   const meta = STAGES[c.stage] || STAGES.reminder;
   const tone = TONE[meta.tone];
   const graceLeft = daysUntil(c.stage_due);
+  const waiting = c.trade_locked && c.vaccinated_event_id;
   const lockoutReady = c.stage === 'notice' && (graceLeft === null || graceLeft < 0);
 
   const act = async (action, extra = {}) => {
@@ -68,7 +73,7 @@ function VetCase({ c, currentUser, onChanged }) {
             <Text style={styles.caseSub}>{c.animal_name}{c.tag_id ? ` · ${c.tag_id}` : ''} · due {new Date(c.due_date).toLocaleDateString()}</Text>
           </View>
         </View>
-        <View style={[styles.stageChip, { backgroundColor: tone.border }]}><Text style={[styles.stageChipText, { color: tone.text }]}>{meta.short}</Text></View>
+        <View style={[styles.stageChip, { backgroundColor: tone.border }]}><Text style={[styles.stageChipText, { color: tone.text }]}>{allowed(c) ? 'One sale' : meta.short}</Text></View>
       </View>
 
       <View style={styles.metaRow}>
@@ -78,7 +83,7 @@ function VetCase({ c, currentUser, onChanged }) {
         {c.vet_name ? <Text style={[styles.metaText, { color: COLORS.primary }]}>Handled by {c.vet_name}</Text> : null}
       </View>
 
-      <Text style={[styles.caseMsg, { color: tone.text }]}>{meta.vet}</Text>
+      <Text style={[styles.caseMsg, { color: tone.text }]}>{allowed(c) ? 'One sale allowed. The vaccination is still owed.' : meta.vet}</Text>
 
       {c.blocker_reason && (
         <View style={styles.blockerBox}>
@@ -95,23 +100,39 @@ function VetCase({ c, currentUser, onChanged }) {
         <View style={styles.rowGap}><Clock size={12} color={COLORS.muted} /><Text style={styles.graceText}>Grace period ends in {graceLeft} day{graceLeft === 1 ? '' : 's'} — no lockout before then</Text></View>
       )}
 
-      {!['resolved', 'waived'].includes(c.stage) && (
+      {waiting ? (
+        <Text style={[styles.caseMsg, { color: tone.text }]}>
+          To certify: {c.vaccinated_with}, {new Date(c.vaccinated_on).toLocaleDateString()}, recorded by {c.vaccinated_by || 'the farmer'}. {c.vaccinated_notes || ''}{c.can_unlock ? '' : ' A district or provincial vet must certify this.'}
+        </Text>
+      ) : null}
+
+      {c.can_act && !['resolved', 'waived'].includes(c.stage) && (
         <>
           <TextInput
-            style={styles.notesInput} placeholder="What you found on follow-up — visible to the farmer"
+            style={styles.notesInput} placeholder={waiting ? 'How you checked it, e.g. batch number or farm visit' : 'What you found on follow-up — visible to the farmer'}
             value={notes} onChangeText={setNotes} multiline placeholderTextColor="#bbb"
           />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+            {waiting && c.can_unlock ? (
+              <>
+                <TouchableOpacity style={styles.actionBtnBlue} onPress={() => act('certify', { event_id: c.vaccinated_event_id })} disabled={busy} activeOpacity={0.8}>
+                  <Text style={styles.actionBtnBlueText}>Certify and unblock</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.actionBtnOutline} onPress={() => act('refuse_record', { event_id: c.vaccinated_event_id })} disabled={busy} activeOpacity={0.8}>
+                  <Text style={styles.actionBtnOutlineText}>Can't certify</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
             {!c.vet_id && (
               <TouchableOpacity style={styles.actionBtnOutline} onPress={() => act('claim')} disabled={busy} activeOpacity={0.8}>
                 <Text style={styles.actionBtnOutlineText}>Take this on</Text>
               </TouchableOpacity>
             )}
-            {c.blocker_reason && (
+            {c.blocker_reason && !waiting && (
               <>
-                <TouchableOpacity style={styles.actionBtnBlue} onPress={() => act('accept_deferral')} disabled={busy} activeOpacity={0.8}>
+                {c.can_unlock ? <TouchableOpacity style={styles.actionBtnBlue} onPress={() => act('accept_deferral')} disabled={busy} activeOpacity={0.8}>
                   <Text style={styles.actionBtnBlueText}>Accept blocker — pause</Text>
-                </TouchableOpacity>
+                </TouchableOpacity> : null}
                 <TouchableOpacity style={styles.actionBtnOutline} onPress={() => act('reject_deferral')} disabled={busy} activeOpacity={0.8}>
                   <Text style={styles.actionBtnOutlineText}>Reject blocker</Text>
                 </TouchableOpacity>
@@ -129,14 +150,24 @@ function VetCase({ c, currentUser, onChanged }) {
                 <Text style={styles.actionBtnRedText}>Apply trade lockout</Text>
               </TouchableOpacity>
             )}
-            {c.stage === 'penalty' && !c.conditional_clearance && (
-              <TouchableOpacity style={styles.actionBtnOutline} onPress={() => act('conditional_clearance')} disabled={busy} activeOpacity={0.8}>
-                <Text style={styles.actionBtnOutlineText}>Allow sale w/ vaccination at sale</Text>
+            {c.conditional_clearance && c.can_unlock ? (
+              <TouchableOpacity style={styles.actionBtnOutline} onPress={() => act('revoke_clearance')} disabled={busy} activeOpacity={0.8}>
+                <Text style={styles.actionBtnOutlineText}>End permission to sell{c.conditional_until ? ` (until ${String(new Date(c.conditional_until).toISOString()).slice(0, 10)})` : ''}</Text>
+              </TouchableOpacity>
+            ) : null}
+            {c.stage === 'penalty' && !waiting && c.can_unlock ? (
+              <>
+                <TextInput style={[styles.notesInput, { width: '100%' }]} placeholder="Review date for permission to sell, e.g. 2027-01-31" value={until} onChangeText={setUntil} placeholderTextColor="#bbb" autoCapitalize="none" />
+                <TouchableOpacity style={styles.actionBtnOutline} onPress={() => act('conditional_clearance', { until: until.trim() })} disabled={busy || !until.trim()} activeOpacity={0.8}>
+                  <Text style={styles.actionBtnOutlineText}>{c.conditional_clearance ? 'Confirm for a new date or listing' : 'Allow one sale, vaccinated at the sale'}</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+            {!waiting && c.can_unlock && (
+              <TouchableOpacity onPress={() => act('waive')} disabled={busy} activeOpacity={0.8}>
+                <Text style={styles.waiveText}>Doesn't apply — waive</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity onPress={() => act('waive')} disabled={busy} activeOpacity={0.8}>
-              <Text style={styles.waiveText}>Doesn't apply — waive</Text>
-            </TouchableOpacity>
           </View>
           {busy ? <ActivityIndicator size="small" color={tone.text} style={{ marginTop: 8 }} /> : null}
         </>
@@ -167,8 +198,8 @@ export default function VetComplianceScreen({ currentUser }) {
 
   const onChanged = (ok, err) => { if (err) setError(err); load(); };
 
-  const needsAction = cases.filter(c => ['vet_followup', 'notice'].includes(c.stage) || c.blocker_reason);
-  const locked = cases.filter(c => c.trade_locked && !c.conditional_clearance);
+  const needsAction = cases.filter(c => ['vet_followup', 'notice'].includes(c.stage) || c.blocker_reason || (c.trade_locked && c.vaccinated_event_id));
+  const locked = cases.filter(c => c.trade_locked && !allowed(c));
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>

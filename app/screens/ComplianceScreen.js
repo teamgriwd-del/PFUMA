@@ -16,7 +16,7 @@ const STAGES = {
   reminder:     { short: 'Overdue', tone: 'amber',  farmer: 'This vaccination is past due. Log it when it is done — nothing else happens yet.' },
   vet_followup: { short: 'With vet', tone: 'orange', farmer: 'A vet has been asked to follow this up with you. Log the vaccination, or tell us what is stopping you.' },
   notice:       { short: 'Notice',  tone: 'red',    farmer: 'A vet has issued a formal notice. You have until the date below to vaccinate or report a blocker.' },
-  penalty:      { short: 'Locked',  tone: 'red',    farmer: 'This animal cannot be listed or cleared for sale until the vaccination is logged. Your other animals and produce are not affected.' },
+  penalty:      { short: 'Locked',  tone: 'red',    farmer: 'This animal cannot be listed or cleared for sale until the vaccination is recorded and a vet certifies it. Your other animals and produce are not affected.' },
   deferred:     { short: 'Paused',  tone: 'blue',   farmer: 'The clock is paused. No penalty applies while this is being sorted out.' },
   resolved:     { short: 'Done',    tone: 'green',  farmer: 'Vaccination recorded. Case closed.' },
   waived:       { short: 'Waived',  tone: 'gray',   farmer: 'A vet decided this requirement does not apply.' },
@@ -44,6 +44,9 @@ const daysUntil = (date) => {
   if (Number.isNaN(d.getTime())) return null;
   return Math.ceil((d - new Date()) / 86400000);
 };
+
+// A vet's permission for one sale stops counting after its review date.
+const allowed = (c) => !!c.conditional_clearance && !!c.conditional_until && daysUntil(c.conditional_until) >= 0;
 
 function BlockerForm({ caseId, currentUser, onCancel, onDone }) {
   const [reason, setReason] = useState('');
@@ -141,10 +144,10 @@ function FarmerCase({ c, currentUser, onChanged }) {
             <Text style={styles.caseSub}>{c.animal_name}{c.tag_id ? ` · ${c.tag_id}` : ''} · due {new Date(c.due_date).toLocaleDateString()}</Text>
           </View>
         </View>
-        <View style={[styles.stageChip, { backgroundColor: tone.border }]}><Text style={[styles.stageChipText, { color: tone.text }]}>{meta.short}</Text></View>
+        <View style={[styles.stageChip, { backgroundColor: tone.border }]}><Text style={[styles.stageChipText, { color: tone.text }]}>{allowed(c) ? 'One sale' : meta.short}</Text></View>
       </View>
 
-      <Text style={[styles.caseMsg, { color: tone.text }]}>{meta.farmer}</Text>
+      <Text style={[styles.caseMsg, { color: tone.text }]}>{allowed(c) ? 'A vet allowed one sale. The vaccination is still owed.' : meta.farmer}</Text>
 
       {c.stage === 'notice' && graceLeft !== null && graceLeft >= 0 && (
         <View style={styles.rowGap}><Clock size={12} color="#9A2A23" /><Text style={styles.urgentText}>{graceLeft} day{graceLeft === 1 ? '' : 's'} left to act</Text></View>
@@ -157,18 +160,22 @@ function FarmerCase({ c, currentUser, onChanged }) {
       )}
       {c.stage === 'penalty' && (
         <View style={styles.penaltyBox}>
-          <View style={styles.rowGap}><Lock size={12} color="#9A2A23" /><Text style={styles.penaltyTitle}>{c.animal_name} cannot be sold right now</Text></View>
+          <View style={styles.rowGap}><Lock size={12} color="#9A2A23" /><Text style={styles.penaltyTitle}>{allowed(c) ? `${c.animal_name} can be sold once` : `${c.animal_name} cannot be sold right now`}</Text></View>
           <Text style={styles.penaltyDesc}>
-            {c.conditional_clearance
-              ? 'Your vet has granted a conditional clearance — you may sell provided the animal is vaccinated at the point of sale.'
-              : 'Log the vaccination and the lockout lifts immediately. If you cannot get the vaccine, tell us below — the lockout is not meant for that.'}
+            {c.vaccinated_event_id
+              ? `${c.vaccinated_with} is recorded. A vet must certify it before ${allowed(c) ? 'this case closes' : 'you can sell this animal'}.`
+              : c.conditional_clearance && !allowed(c)
+              ? "The vet's permission to sell has reached its review date. Ask the vet to review it."
+              : c.conditional_clearance
+              ? `Until ${new Date(c.conditional_until).toISOString().slice(0, 10)} a vet allowed one Marketplace sale, if the animal is vaccinated at the point of sale. It covers one listing, and not a transfer code.`
+              : 'Record the vaccination, then a vet certifies it and the lockout lifts. If you cannot get the vaccine, tell us below — the lockout is not meant for that.'}
           </Text>
         </View>
       )}
 
       {flash ? <Text style={styles.flashText}>{flash}</Text> : null}
 
-      {!showBlocker && !['resolved', 'waived'].includes(c.stage) && (
+      {!showBlocker && !(c.trade_locked && c.vaccinated_event_id) && !['resolved', 'waived'].includes(c.stage) && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10 }}>
           <TouchableOpacity style={styles.blockerBtn} onPress={() => setShowBlocker(true)} activeOpacity={0.8}>
             <Text style={styles.blockerBtnText}>I can't vaccinate — here's why</Text>
@@ -222,7 +229,7 @@ export default function ComplianceScreen({ currentUser }) {
   useEffect(() => { load(); }, [load]);
 
   const needsVet = cases.filter(c => ['vet_followup', 'notice'].includes(c.stage) || c.blocker_reason);
-  const locked = cases.filter(c => c.trade_locked && !c.conditional_clearance);
+  const locked = cases.filter(c => c.trade_locked && !allowed(c));
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
@@ -245,7 +252,7 @@ export default function ComplianceScreen({ currentUser }) {
             ['1. Reminder', 'you have a week to log it yourself. Nothing else happens.'],
             ['2. Vet follow-up', 'a vet in your province is asked to reach you.'],
             ['3. Formal notice', 'a vet issues it after speaking to you, with 14 days to act.'],
-            ['4. Trade lockout', "that one animal can't be sold until the shot is logged. No fine, ever."],
+            ['4. Trade lockout', "that one animal can't be sold until the shot is recorded and a vet certifies it. No fine, ever."],
           ].map(([t, d]) => (
             <Text key={t} style={styles.howLine}><Text style={styles.howBold}>{t}</Text> — {d}</Text>
           ))}

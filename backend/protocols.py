@@ -12,6 +12,7 @@ Items like 'African Swine Fever Biosecurity' (no vaccine exists) or
 'PRRS Monitoring' are husbandry practices, not something a farmer can be
 locked out of trade for failing to administer.
 """
+import re
 
 # age            — days from birth when the first dose becomes due
 # interval_days  — recurrence for boosters; None means a one-off dose
@@ -43,6 +44,16 @@ PROTOCOLS = {
         {"name": "PRRS Monitoring",                 "age": 90, "interval_days": 182,  "mandatory": False, "enforceable": False},
     ],
 }
+
+
+# What may follow a vaccine's name and still mean that dose, e.g. "FMD Vaccine (Annual)".
+# Any other text, e.g. "FMD Vaccine not given", is a note and not a dose.
+_DOSE_LABEL = re.compile(r"\s*\((annual|booster|repeat|(first|second|third|1st|2nd|3rd)( dose)?|dose \d)\)")
+
+
+def is_dose(event_type, vaccine_name):
+    text, name = (event_type or "").strip().lower(), vaccine_name.lower()
+    return text == name or (text.startswith(name) and bool(_DOSE_LABEL.fullmatch(text[len(name):])))
 
 
 def enforceable_vaccines(species):

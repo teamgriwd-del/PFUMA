@@ -395,7 +395,9 @@ class Dvs(unittest.TestCase):
         self.assertNotIn('Dr. Dr', note)
 
     def test_the_demo_never_touches_real_farmers(self):
-        real = self.one("SELECT id, province FROM users WHERE role='Farmer' AND district='Chiredzi' AND (avatar_seed IS NULL OR avatar_seed<>'pfuma-demo-2026')")
+        self.c.execute("""INSERT IGNORE INTO users (full_name, phone, role, province, district, password_hash, verification_status)
+                          VALUES ('Real Farmer (test)','0782999001','Farmer','Masvingo','Chiredzi','x','verified')""")
+        real = self.one("SELECT id, province FROM users WHERE phone='0782999001'")
         animal = self.one("SELECT id FROM animals LIMIT 1")['id']
         self.c.execute("INSERT INTO movement_permits (animal_id, owner_id, from_district, to_district, period_days, cows) VALUES (%s,%s,'Chiredzi','Gutu',7,2)", (animal, real['id']))
         p = self.one("SELECT * FROM movement_permits WHERE id=%s", self.c.lastrowid)

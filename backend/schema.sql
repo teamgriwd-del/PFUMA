@@ -671,6 +671,8 @@ CREATE TABLE IF NOT EXISTS compliance_cases (
   -- point of sale. Lets a distressed farmer raise cash without the herd
   -- going unvaccinated.
   conditional_clearance BOOLEAN NOT NULL DEFAULT FALSE,
+  conditional_until DATE NULL,           -- the vet's review date: no sale after it
+  conditional_listing_id INT NULL,       -- the one listing it covers
   vet_id          INT NULL,              -- FK → users.id (vet handling the follow-up)
   province        VARCHAR(60),           -- copied from owner, so a vet can scope by province
   district        VARCHAR(60),
@@ -684,6 +686,7 @@ CREATE TABLE IF NOT EXISTS compliance_cases (
   last_action_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   resolved_at     TIMESTAMP NULL,
   resolved_event_id INT NULL,            -- FK → health_events.id (the shot that closed it)
+  vaccinated_event_id INT NULL,          -- recorded on a locked animal, waiting for a vet to certify
   -- One case per missed occurrence: re-scanning must not open duplicates.
   UNIQUE KEY uniq_case_occurrence (animal_id, vaccine_name, due_date),
   FOREIGN KEY (animal_id) REFERENCES animals(id) ON DELETE CASCADE,
@@ -700,7 +703,8 @@ CREATE TABLE IF NOT EXISTS compliance_actions (
   case_id    INT NOT NULL,
   action     ENUM('opened','reminded','escalated','notice_issued','deferred',
                   'defer_accepted','defer_rejected','locked','unlocked',
-                  'conditional_clearance','resolved','waived') NOT NULL,
+                  'conditional_clearance','resolved','waived',
+                  'vaccinated','certified','not_certified','clearance_revoked') NOT NULL,
   actor_id   INT NULL,                   -- NULL = the system (auto-escalation)
   actor_role VARCHAR(20),
   notes      VARCHAR(400),

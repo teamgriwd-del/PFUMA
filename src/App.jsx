@@ -14,6 +14,7 @@ import Collars           from './components/Collars/Collars';
 import SharedCollars     from './components/Collars/SharedCollars';
 import StolenAnimals     from './components/Theft/StolenAnimals';
 import DvsWorkspace, { dvsNav } from './components/DVS/DvsWorkspace';
+import ZrpWorkspace, { zrpNav, zrpQueue } from './components/ZRP/ZrpWorkspace';
 import AdminDashboard    from './components/Admin/AdminDashboard';
 import Jinda      from './components/IntelAI/PfumaIntelAI';
 import AuthPortal        from './components/IntelAI/AuthPortal';
@@ -21,7 +22,7 @@ import ErrorBoundary     from './components/ErrorBoundary';
 import SignaturePad      from './components/SignaturePad';
 import UserDetailModal   from './components/UserDetailModal';
 import { RatingsDashboardCard } from './components/Ratings/Ratings';
-import { HEALTH_PROTOCOLS } from './components/HealthManagement/healthData';
+import { HEALTH_PROTOCOLS, isDose } from './components/HealthManagement/healthData';
 import { DOSAGE_RATES } from './components/HealthManagement/dosageData';
 import {
   LayoutDashboard, Users, HeartPulse, Stethoscope, MessageSquare,
@@ -692,7 +693,7 @@ const FarmerDashboard = ({ animals, auditLog, inventory, notifications, nearbyFa
         if (new Date() <= due) return;
 
         const logged = animalLog
-          .filter(e => e.eventType?.toLowerCase().startsWith(v.name.toLowerCase()))
+          .filter(e => !e.refused && isDose(e.eventType, v.name))
           .sort((x, y) => new Date(y.eventDate) - new Date(x.eventDate))[0];
         if (!logged) { rows.push({ animal: a.name, vaccine: v.name }); return; }
         if (logged.nextDueDate && new Date(logged.nextDueDate) < new Date()) {
@@ -2783,10 +2784,11 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
   const resolveVerification = async (userId, verification_status) => {
     setBusyId(userId);
     try {
-      await fetch(`${API}/verifications/${userId}`, {
+      const res = await fetch(`${API}/verifications/${userId}`, {
         method: 'PATCH', headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ verification_status }),
       });
+      if (!res.ok) { setFeedback((await res.json().catch(() => ({}))).error || 'Could not save this.'); setBusyId(null); return; }
     } catch { /* offline — reflect locally only */ }
     setVerifications(prev => prev.filter(v => v.id !== userId));
     setFeedback(verification_status === 'verified' ? 'Applicant verified.' : 'Applicant rejected.');
@@ -3104,17 +3106,17 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
                       <p className="text-xs font-bold text-white">{v.full_name}</p>
-                      <p className="text-xs text-gray-400 font-medium">{v.role} · {v.org_name} · {v.province}</p>
+                      <p className="text-xs text-gray-400 font-medium">{[v.role, v.org_name, v.district, v.province].filter(Boolean).join(' · ')}</p>
                     </div>
                     <span className="text-xs font-bold text-yellow-400 bg-yellow-400/10 px-2 py-0.5 rounded-full uppercase shrink-0">Pending</span>
                   </div>
-                  <button onClick={() => setViewingUser(v)} className="flex items-center gap-1.5 text-xs font-bold text-gray-300 hover:text-white uppercase tracking-wide mb-2">
+                  {v.read_only ? <p className="text-xs text-gray-400">A station checks this applicant.</p> : <><button onClick={() => setViewingUser(v)} className="flex items-center gap-1.5 text-xs font-bold text-gray-300 hover:text-white uppercase tracking-wide mb-2">
                     <Eye size={12} /> View Full Details
                   </button>
                   <div className="flex gap-2 mt-1">
                     <button disabled={busyId === v.id} onClick={() => resolveVerification(v.id, 'verified')} className="flex-1 py-2 bg-green-600 text-white rounded-lg text-xs font-bold uppercase hover:bg-green-700 transition disabled:opacity-40">Verify</button>
                     <button disabled={busyId === v.id} onClick={() => resolveVerification(v.id, 'rejected')} className="flex-1 py-2 bg-white/10 text-gray-300 rounded-lg text-xs font-bold uppercase hover:bg-white/20 transition disabled:opacity-40">Reject</button>
-                  </div>
+                  </div></>}
                 </div>
               ))}
             </div>
@@ -3141,7 +3143,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
                       )}
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white">{c.product_name || c.animal_name}</p>
-                        <p className="text-xs text-gray-400 font-medium">Seller: {c.seller_name} · {c.species || 'Livestock'}</p>
+                        <p className="text-xs text-gray-400 font-medium">Seller: {c.seller_name || 'shown to the station'} · {c.species || 'Livestock'}</p>
                         <div className="flex items-center gap-3 mt-1">
                           {c.seller_id && (
                             <button onClick={() => onMessageFarmer?.({ startConversationWith: c.seller_id, subject: c.product_name || c.animal_name })} className="flex items-center gap-1 text-xs font-bold text-pfuma-green uppercase hover:underline">
@@ -3164,9 +3166,9 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
                   {c.leader_clearance === 'attested' ? (
                     <div className="rounded-lg bg-green-500/10 border border-green-500/20 px-3 py-2 mb-1">
                       <p className="text-xs font-bold text-green-400 uppercase tracking-wide mb-0.5">Cleared by {c.leader_type || 'traditional authority'}</p>
-                      <p className="text-xs text-gray-200 font-medium">{c.leader_name}{c.leader_village ? ` · ${c.leader_village}` : ''}</p>
+                      <p className="text-xs text-gray-200 font-medium">{[c.leader_name, c.leader_village].filter(Boolean).join(' · ')}</p>
                       <p className="text-xs text-gray-400 mt-0.5">
-                        {c.leader_cleared_on ? String(c.leader_cleared_on).slice(0, 10) : 'No date given'}
+                        {c.leader_cleared_on ? new Date(c.leader_cleared_on).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No date given'}
                         {c.leader_reference ? ` · Ref ${c.leader_reference}` : ''}
                       </p>
                     </div>
@@ -3184,7 +3186,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
 
                   {/* Officer's own photo of the animal — proof of physical
                       inspection, separate from the seller's listing photos. */}
-                  <div className="flex items-center gap-2 mt-2">
+                  {!c.read_only && <div className="flex items-center gap-2 mt-2">
                     {c.officer_photo_path ? (
                       <AuthedImage path={c.officer_photo_path} token={currentUser.token} alt="Animal at clearance" className="w-12 h-12 rounded-lg object-cover border border-white/10" />
                     ) : (
@@ -3200,10 +3202,10 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
                         onChange={e => { uploadClearancePhoto(c.id, e.target.files?.[0]); e.target.value = ''; }}
                       />
                     </label>
-                  </div>
+                  </div>}
 
                   {/* ZRP Form 392 Part A/B/C — whatever the seller has filled in so far */}
-                  <div className="mt-2 rounded-lg bg-white/5 border border-white/10 px-3 py-2 space-y-1">
+                  {c.read_only ? <p className="mt-2 text-xs text-gray-400">{c.district ? `${c.district}. ` : ''}The station in this area checks the form and signs.</p> : <><div className="mt-2 rounded-lg bg-white/5 border border-white/10 px-3 py-2 space-y-1">
                     <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Livestock Clearance Certificate — Part A/B/C</p>
                     <p className="text-xs text-gray-300 font-medium">
                       Seller Nat. ID: {c.seller_national_id || '—'} · Register No: {c.livestock_register_no || '—'} · Dip Tank: {c.dip_tank_name || '—'}
@@ -3269,7 +3271,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
                       className="flex-1 py-2 bg-green-600 text-white rounded-lg text-xs font-bold uppercase hover:bg-green-700 transition disabled:opacity-40 disabled:cursor-not-allowed"
                     >Clear Sale</button>
                     <button disabled={busyId === c.id} onClick={() => resolveClearance(c.id, 'rejected')} className="flex-1 py-2 bg-white/10 text-gray-300 rounded-lg text-xs font-bold uppercase hover:bg-white/20 transition disabled:opacity-40">Reject</button>
-                  </div>
+                  </div></>}
                 </div>
               ))}
             </div>
@@ -3292,7 +3294,7 @@ const PoliceDashboard = ({ currentUser, setActiveTab, notifications, onMessageFa
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold text-white">{t.animal_name} <span className="text-gray-500 font-medium">· {t.species}</span></p>
                   <p className="text-xs text-gray-400 font-medium">
-                    {t.seller_name} ({t.seller_phone}){t.buyer_name ? ` → ${t.buyer_name} (${t.buyer_phone})` : ''}
+                    {t.read_only ? 'Names are shown to the stations' : `${t.seller_name} (${t.seller_phone})`}{t.buyer_name ? ` → ${t.buyer_name} (${t.buyer_phone})` : ''}
                   </p>
                   <div className="flex items-center gap-3 mt-1">
                     {t.seller_id && (
@@ -3523,7 +3525,7 @@ const AuthedImage = ({ path, token, className, alt }) => {
 // app's components already expect (camelCase, weightHistory, etc).
 const animalFromApi = (a) => ({
   id: a.id, name: a.name, species: a.species, breed: a.breed,
-  birthDate: a.birth_date, tagId: a.tag_id, brandId: a.brand_id,
+  birthDate: a.birth_date, tagId: a.tag_id, rfid: a.rfid || null, brandId: a.brand_id,
   // Derived, not sent by the API. The herd registry, the animal detail
   // header, the health passport and the Lifecycle animal picker all render
   // `animal.age`; without this they render nothing at all.
@@ -3562,7 +3564,8 @@ const timeAgo = (raw) => {
 const auditLogFromApi = (e) => ({
   id: e.id, animalId: e.animal_id, animal: e.animal_name || '',
   eventType: e.event_type,
-  action: e.notes ? `${e.event_type} — ${e.notes}` : e.event_type,
+  action: `${e.event_type}${e.notes ? ` — ${e.notes}` : ''}${e.refused_at ? ' (a vet did not certify this)' : ''}`,
+  refused: !!e.refused_at,
   date: new Date(e.event_date).toLocaleString(),
   eventDate: e.event_date,       // raw, parseable — used for recurrence math
   nextDueDate: e.next_due_date,  // farmer/vet-set or auto-computed next occurrence, or null
@@ -3599,6 +3602,19 @@ function App() {
     return () => { live = false; };
   }, [currentUser?.role, currentUser?.token]);
   const goDvs = useCallback((view, target = null) => { setDvsTarget(target); setActiveTab(view === 'dashboard' ? view : `dvs:${view}`); }, []);
+  // The same for a police officer with a ZRP posting.
+  const [zrp, setZrp] = useState(undefined);
+  const [zrpTarget, setZrpTarget] = useState(null);
+  useEffect(() => {
+    setZrp(undefined); setZrpTarget(null);
+    if (currentUser?.role !== 'Police') return undefined;
+    let live = true;
+    fetch(`${API}/zrp/me`, { headers: { Authorization: `Bearer ${currentUser.token}` } })
+      .then(r => (r.ok ? r.json() : null)).catch(() => null)
+      .then(d => { if (live) setZrp(d?.posting ? d : null); });
+    return () => { live = false; };
+  }, [currentUser?.role, currentUser?.token]);
+  const goZrp = useCallback((view, target = null) => { setZrpTarget(target); setActiveTab(view === 'dashboard' ? view : `zrp:${view}`); }, []);
   const requestVetContact = (intent) => { setVetIntent(intent); setActiveTab('vet'); };
   const [marketplaceAnimalId, setMarketplaceAnimalId] = useState(null);
   // A Supplier's "stock" IS a marketplace listing — there's no separate
@@ -3921,8 +3937,10 @@ function App() {
   const role        = currentUser.role;
   // Officers keep every vet tool; only the plain dashboard is replaced.
   const vetTools = NAV_SECTIONS.Veterinarian.map(s => ({ ...s, items: s.items.filter(i => i.tab !== 'dashboard') })).map(s => (s.section === 'Overview' ? { ...s, section: 'Help' } : s));
-  const navSections = dvs ? [...dvsNav(dvs.posting.level), ...vetTools.slice(1), vetTools[0]] : NAV_SECTIONS[role] || NAV_SECTIONS.Farmer;
-  const roleLabel   = dvs ? dvs.posting.post : role;   // an extension officer isn't a "Veterinarian"
+  // Officers keep every police page. The ordinary dashboard moves to its own entry.
+  const policeTools = [{ section: 'Police tools', items: [zrpQueue, ...NAV_SECTIONS.Police[1].items] }, { section: 'Help', items: NAV_SECTIONS.Police[0].items.filter(i => i.tab !== 'dashboard') }];
+  const navSections = zrp ? [...zrpNav(zrp.posting.level), ...policeTools] : dvs ? [...dvsNav(dvs.posting.level), ...vetTools.slice(1), vetTools[0]] : NAV_SECTIONS[role] || NAV_SECTIONS.Farmer;
+  const roleLabel   = zrp ? zrp.posting.post : dvs ? dvs.posting.post : role;   // an extension officer isn't a "Veterinarian"
   const sidebarBg   = ROLE_ACCENT[role]  || SIDEBAR_BG;
   const activeBg    = ROLE_ACTIVE_BG[role] || 'bg-white/[0.07]';
   const tint        = ROLE_TINT[role] || ROLE_TINT.Farmer;
@@ -3979,7 +3997,7 @@ function App() {
                   return (
                     <button
                       key={item.tab}
-                      onClick={() => { setDvsTarget(null); setActiveTab(item.tab); setIsMobileNavOpen(false); }}
+                      onClick={() => { setDvsTarget(null); setZrpTarget(null); setActiveTab(item.tab); setIsMobileNavOpen(false); }}
                       aria-current={isActive ? 'page' : undefined}
                       className={`relative w-full flex items-start gap-3 pl-4 pr-3 py-2.5 rounded-xl transition-colors duration-200 text-left ${
                         isActive ? `${activeBg} text-white` : 'text-white/55 hover:bg-white/[0.05] hover:text-white/90'
@@ -4062,8 +4080,8 @@ function App() {
             </div>
           </div>
 
-          {/* Next of kin — account succession contact, editable any time */}
-          <div className="mb-3 px-2">
+          {/* Next of kin: account succession contact. Not for police, whose posts are reassigned instead. */}
+          {role !== 'Police' && <div className="mb-3 px-2">
             {isEditingKin ? (
               <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2">
                 <input
@@ -4113,7 +4131,7 @@ function App() {
                 )}
               </button>
             )}
-          </div>
+          </div>}
 
           <button
             onClick={handleSignOut}
@@ -4143,7 +4161,7 @@ function App() {
           <img src={pfumaMark} alt="" className="w-7 h-7 rounded-lg shrink-0 object-cover" />
           <span className="text-[0.9375rem] font-extrabold text-gray-900 tracking-tight">PFUMA/INOTHO</span>
           <span className={`text-[0.625rem] font-bold uppercase tracking-[0.1em] px-2 py-0.5 rounded-full bg-cream text-bark-500`}>
-            {dvs ? 'DVS' : role}
+            {zrp ? 'ZRP' : dvs ? 'DVS' : role}
           </span>
           <span className="flex-1" />
         </div>
@@ -4217,7 +4235,8 @@ function App() {
               {role === 'Veterinarian' && dvs === null && <VeterinarianDashboard animals={animals} notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
               {role === 'Supplier'     && <SupplierDashboard     inventory={inventory} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} onAddStock={openMarketplacePostForm} />}
               {role === 'Buyer'     && <BuyerDashboard     setActiveTab={setActiveTab} currentUser={currentUser} onMessageSeller={requestVetContact} />}
-              {role === 'Police'       && <PoliceDashboard       notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
+              {role === 'Police' && zrp === undefined && <div className="p-8"><LoadingState /></div>}
+              {role === 'Police' && zrp === null && <PoliceDashboard       notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
             </ErrorBoundary>
           )}
           {activeTab === 'profile'     && <ErrorBoundary><AnimalProfile animals={animals} onAddAnimal={addAnimal} onAddAnimalPhotos={addAnimalPhotos} auditLog={auditLog} currentUser={currentUser} onListAnimal={handleListAnimal} onAnimalsChanged={() => loadUserData(currentUser)} /></ErrorBoundary>}
@@ -4232,12 +4251,14 @@ function App() {
           {activeTab === 'collars' && role === 'Farmer' && <ErrorBoundary><Collars currentUser={currentUser} animals={animals} /></ErrorBoundary>}
           {activeTab === 'stolen' && role === 'Police' && <ErrorBoundary><StolenAnimals currentUser={currentUser} /></ErrorBoundary>}
           {activeTab === 'sharedCollars' && role === 'Veterinarian' && <ErrorBoundary><SharedCollars currentUser={currentUser} /></ErrorBoundary>}
+          {zrp && activeTab === 'zrp:queue' && <ErrorBoundary><PoliceDashboard notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} /></ErrorBoundary>}
+          {zrp && activeTab !== 'zrp:queue' && (activeTab === 'dashboard' || activeTab.startsWith('zrp:')) && <ErrorBoundary><ZrpWorkspace currentUser={currentUser} zrp={zrp} view={activeTab.replace('zrp:', '')} target={zrpTarget} go={goZrp} setActiveTab={setActiveTab} /></ErrorBoundary>}
           {dvs && (activeTab === 'dashboard' || activeTab.startsWith('dvs:')) && <ErrorBoundary><DvsWorkspace currentUser={currentUser} dvs={dvs} view={activeTab.replace('dvs:', '')} target={dvsTarget} go={goDvs} message={requestVetContact} /></ErrorBoundary>}
           {activeTab === 'tips'        && <ErrorBoundary><TipsPage role={role} /></ErrorBoundary>}
           {activeTab === 'tradingJournal' && <ErrorBoundary><TradingJournal currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
         </div>
 
-        <Jinda setActiveTab={setActiveTab} animals={animals} currentUser={currentUser} />
+        {role !== 'Police' && <Jinda setActiveTab={setActiveTab} animals={animals} currentUser={currentUser} />}
       </main>
     </div>
   );

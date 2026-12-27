@@ -1,3 +1,11 @@
+// A record counts as this vaccine if it carries its name, or its name and a dose label.
+// "FMD Vaccine not given" is a note. Mirrors is_dose() in backend/protocols.py.
+const DOSE_LABEL = /^\s*\((annual|booster|repeat|(first|second|third|1st|2nd|3rd)( dose)?|dose \d)\)$/;
+export const isDose = (eventType, name) => {
+  const text = (eventType || '').trim().toLowerCase(), n = name.toLowerCase();
+  return text === n || (text.startsWith(n) && DOSE_LABEL.test(text.slice(n.length)));
+};
+
 export const HEALTH_PROTOCOLS = {
   Cattle: {
     gestation: 283,

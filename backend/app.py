@@ -24,6 +24,7 @@ import requests
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
+import officers
 import protocols
 
 app = Flask(__name__)
@@ -513,6 +514,28 @@ def ensure_schema():
     # DVS workspace: postings, dip sessions, forms 001/002/005/009 (backend/dvs.py).
     import dvs as _dvs
     _dvs.ensure_schema(c)
+    import herd as _herd
+    _herd.ensure_schema(c, add_column_if_missing)
+    # ZRP workspace: postings, livestock complaints, paper checks, month-end lists (backend/zrp.py).
+    import zrp as _zrp
+    _zrp.ensure_schema(c, add_column_if_missing)
+    # A vaccination recorded on a locked animal, waiting for a vet to certify it.
+    add_column_if_missing('compliance_cases', 'vaccinated_event_id', "vaccinated_event_id INT NULL")
+    add_column_if_missing('compliance_cases', 'conditional_until', "conditional_until DATE NULL")          # the vet's review date
+    add_column_if_missing('compliance_cases', 'conditional_listing_id', "conditional_listing_id INT NULL")  # the one listing it covers
+    # A vet would not certify this record, so it no longer counts as a dose.
+    add_column_if_missing('health_events', 'refused_at', "refused_at TIMESTAMP NULL DEFAULT NULL")
+    c.execute("""SELECT COLUMN_TYPE AS t FROM information_schema.columns
+                  WHERE table_schema = DATABASE() AND table_name = 'compliance_actions' AND column_name = 'action'""")
+    col = c.fetchone()
+    if col and 'clearance_revoked' not in col['t']:
+        try:
+            c.execute("""ALTER TABLE compliance_actions MODIFY COLUMN action
+                         ENUM('opened','reminded','escalated','notice_issued','deferred','defer_accepted','defer_rejected',
+                              'locked','unlocked','conditional_clearance','resolved','waived',
+                              'vaccinated','certified','not_certified','clearance_revoked') NOT NULL""")
+        except Exception as e:
+            print(f"[WARNING] could not extend compliance_actions.action: {e}")
     import listing_photos as _lp
     _lp.ensure_schema(c)
 
@@ -789,6 +812,8 @@ def require_auth(fn):
         c = db.cursor()
         c.execute("SELECT * FROM users WHERE id = %s", (payload['user_id'],))
         user = c.fetchone()
+        g.current_user = user or {}
+        no = officers.refuse(c) if user and user['account_status'] != 'suspended' else None
         db.close()
         if not user:
             return jsonify({"error": "User no longer exists"}), 401
@@ -796,7 +821,8 @@ def require_auth(fn):
             return jsonify({"error": "This account type is no longer supported on PFUMA/INOTHO."}), 403
         if user['account_status'] == 'suspended':
             return jsonify({"error": "This account has been suspended.", "reason": user.get('suspension_reason')}), 403
-        g.current_user = user
+        if no:
+            return jsonify({"error": no[0]}), no[1]
         return fn(*args, **kwargs)
     return wrapper
 
@@ -861,7 +887,7 @@ def is_national_officer(user):
 def public_user_view(user, requester):
     """Redacts a user row to what `requester` is allowed to see about `user`."""
     is_self = requester and requester['id'] == user['id']
-    is_police = requester and requester['role'] == 'Police'
+    is_police = requester and requester['role'] == 'Police' and officers.meets(requester, user) and not officers.oversees()
     is_reviewing_vet = (
         requester and requester['role'] == 'Veterinarian'
         and requester['verification_status'] == 'verified'
@@ -1099,7 +1125,8 @@ def get_verifications():
         # pending officer with no action this viewer is allowed to take.
         # Full row (minus password) — an officer needs to see everything
         # Admin sees before deciding, not just name/org/province.
-        c.execute("SELECT * FROM users WHERE verification_status=%s AND role NOT IN ('Veterinarian','Admin','Police','Institution') ORDER BY created_at ASC", (status,))
+        (w, wa), (a, aa) = officers.world(requester), officers.area(c)
+        c.execute(f"SELECT u.* FROM users u WHERE u.verification_status=%s AND u.role NOT IN ('Veterinarian','Admin','Police','Institution') AND {w} AND {a} ORDER BY u.created_at ASC", (status, *wa, *aa))
     elif requester['role'] == 'Veterinarian' and requester['verification_status'] == 'verified':
         c.execute("SELECT * FROM users WHERE verification_status=%s AND role='Veterinarian' AND id != %s ORDER BY created_at ASC",
                    (status, requester['id']))
@@ -1109,6 +1136,8 @@ def get_verifications():
     rows = c.fetchall()
     for r in rows:
         r.pop('password_hash', None)
+    if officers.oversees():      # counts and places only
+        rows = [{**{k: r[k] for k in ('id', 'role', 'province', 'district', 'created_at', 'verification_status')}, 'full_name': 'Name hidden', 'read_only': True} for r in rows]
     db.close()
     return jsonify(rows)
 
@@ -1131,10 +1160,11 @@ def check_duplicate_national_id(user_id):
     nid = target['national_id_number']
     if not nid:
         db.close(); return jsonify({"matches": []})
-    c.execute("""
-        SELECT id, full_name, role, phone, verification_status, created_at
-        FROM users WHERE national_id_number=%s AND id!=%s
-    """, (nid, user_id))
+    w, wa = officers.world(g.current_user)
+    c.execute(f"""
+        SELECT u.id, u.full_name, u.role, u.phone, u.verification_status, u.created_at
+        FROM users u WHERE u.national_id_number=%s AND u.id!=%s AND {w}
+    """, (nid, user_id, *wa))
     matches = c.fetchall()
     db.close()
     return jsonify({"matches": matches})
@@ -1168,6 +1198,8 @@ def resolve_verification(user_id):
     )
     if not authorized:
         db.close(); return jsonify({"error": "You are not authorized to review this applicant"}), 403
+    if requester['role'] == 'Police' and not officers.in_area(c, user_id):
+        db.close(); return jsonify({"error": "This applicant is outside your area"}), 403
 
     c.execute("UPDATE users SET verification_status=%s, verified_by=%s, verification_notes=%s WHERE id=%s",
               (verification_status, requester['id'], d.get('verification_notes'), user_id))
@@ -1228,12 +1260,13 @@ def get_photo(category, filename):
             return jsonify({"error": "Invalid or expired session token"}), 401
         db = get_db()
         c = db.cursor()
-        c.execute("SELECT role, account_status FROM users WHERE id=%s", (payload['user_id'],))
+        c.execute("SELECT * FROM users WHERE id=%s", (payload['user_id'],))
         user = c.fetchone()
+        mine = bool(user) and officers.may_open_upload(c, user, category, filename)
         db.close()
         if not user or user['account_status'] == 'suspended':
             return jsonify({"error": "Not authorized"}), 401
-        if user['role'] not in ('Police', 'Admin'):
+        if user['role'] not in ('Police', 'Admin') or not mine:
             return jsonify({"error": "Not authorized to view this document"}), 403
     elif category not in PUBLIC_PHOTO_CATEGORIES:
         return jsonify({"error": "Not found"}), 404
@@ -1299,6 +1332,8 @@ def get_users():
     # only through the clearance/verification workflow, not public search.
     if requester['role'] != 'Police':
         sql += " AND role != 'Police'"
+    w, wa = officers.world(requester, 'users')      # demo officers and vets only see demo accounts
+    sql += f" AND {w}"; params += wa
     # Retired roles (Institution) are never listed.
     sql += f" AND role NOT IN {RETIRED_ROLES_SQL}"
     # Admin is never listed here for anyone, including other admins — the
@@ -1323,6 +1358,8 @@ def create_user():
     and approves it via PATCH /verifications/<id> (see resolve_verification,
     which only allows Admin to resolve a Police applicant, not another
     officer)."""
+    if officers.is_demo(g.current_user):
+        return jsonify({"error": "A demo account can't nominate a real officer"}), 403
     d = request.json or {}
     full_name = (d.get('full_name') or '').strip()
     if not full_name:
@@ -1696,25 +1733,39 @@ def get_animals():
             region = officer_region(requester)
             if region:
                 sql += " AND u.province = %s"; params.append(region)
+        w, wa = officers.world(requester)
+        sql += f" AND {w}"; params += wa
     else:
         sql += " AND a.owner_id = %s"; params.append(requester['id'])
     if for_sale is not None:
         sql += " AND a.for_sale = %s"; params.append(1 if for_sale == 'true' else 0)
-    sql += " ORDER BY a.created_at DESC"
+    sql += " ORDER BY a.created_at DESC, a.id"   # an imported herd shares one created_at
     c.execute(sql, params)
-    animals = c.fetchall()
-    for a in animals:
-        c.execute("SELECT month_label, weight_kg FROM weight_history WHERE animal_id = %s ORDER BY id", (a['id'],))
-        a['weight_history'] = c.fetchall()
-        a['photos'] = animal_photo_urls(c, a)
-        # Marketplace status of this animal's most recent listing (if any) —
+    animals = officers.hide_names(c.fetchall(), 'owner_name', 'owner_phone')
+    # One query per table for the whole herd, not several per animal.
+    ids = [a['id'] for a in animals]
+    weights, photos, market, eids = {}, {}, {}, {}
+    if ids:
+        c.execute("SELECT animal_id, active_code FROM animal_eids WHERE animal_id IN %s AND active_code IS NOT NULL", (ids,))
+        eids = {r['animal_id']: r['active_code'] for r in c.fetchall()}
+        c.execute("SELECT animal_id, month_label, weight_kg FROM weight_history WHERE animal_id IN %s ORDER BY id", (ids,))
+        for w in c.fetchall():
+            weights.setdefault(w.pop('animal_id'), []).append(w)
+        c.execute("SELECT animal_id, image_url FROM animal_photos WHERE animal_id IN %s ORDER BY sort_order, id", (ids,))
+        for p in c.fetchall():
+            photos.setdefault(p['animal_id'], []).append(p['image_url'])
+        # Marketplace status of each animal's most recent listing (if any) —
         # lets the UI show a clear SOLD / pending-clearance badge and block
         # re-listing an animal that's already sold or already active.
-        c.execute("""SELECT status FROM marketplace_listings
-                      WHERE animal_id=%s AND status IN ('pending_clearance','available','sold')
-                      ORDER BY created_at DESC LIMIT 1""", (a['id'],))
-        row = c.fetchone()
-        a['marketplace_status'] = row['status'] if row else None
+        c.execute("""SELECT animal_id, status FROM marketplace_listings
+                      WHERE animal_id IN %s AND status IN ('pending_clearance','available','sold')
+                      ORDER BY created_at, id""", (ids,))
+        market = {r['animal_id']: r['status'] for r in c.fetchall()}
+    for a in animals:
+        a['rfid'] = eids.get(a['id'])
+        a['weight_history'] = weights.get(a['id'], [])
+        a['photos'] = photos.get(a['id']) or ([a['image_url']] if a.get('image_url') else [])
+        a['marketplace_status'] = market.get(a['id'])
     # A farmer's own herd: the collar each animal wears, with its battery, so
     # the herd list can show it without opening Collars.
     if requester['role'] == 'Farmer' and animals:
@@ -2186,9 +2237,98 @@ def list_health_events():
             WHERE a.owner_id = %s
             ORDER BY he.event_date DESC LIMIT 200
         """, (g.current_user['id'],))
+        recent = c.fetchall()
+        # Plus the latest record of each kind for every animal. One group job on
+        # a big herd fills those 200 rows by itself, and the schedule would then
+        # show every other animal as never dipped or vaccinated.
+        c.execute("""
+            SELECT he.* FROM health_events he
+            JOIN (SELECT h.animal_id, h.event_type, MAX(h.event_date) AS latest
+                    FROM health_events h JOIN animals a ON a.id = h.animal_id
+                   WHERE a.owner_id = %s GROUP BY h.animal_id, h.event_type) x
+              ON x.animal_id = he.animal_id AND x.event_type = he.event_type AND x.latest = he.event_date
+        """, (g.current_user['id'],))
+        rows = {r['id']: r for r in [*recent, *c.fetchall()]}.values()
+        rows = sorted(rows, key=lambda r: (r['event_date'], r['id']), reverse=True)
+        db.close()
+        return jsonify(rows)
     rows = c.fetchall()
     db.close()
     return jsonify(rows)
+
+
+def _close_cases(c, events, event_type, user):
+    """Closes the open vaccination cases a new record satisfies.
+    `events` maps animal id to the health_events id that proves it.
+
+    Logging the shot closes an ordinary case. If a vet has locked the animal
+    out of trade, the record only asks for the lock to be lifted: a vet has to
+    certify it (Arnold's rule, 2026-12-27). A vet who may certify does that by
+    recording the shot themselves. Matching is on the protocol name the case
+    was opened under, the same prefix rule the schedule UI uses.
+
+    Returns (vaccines closed, vaccines waiting for a vet), one entry per case."""
+    if not events:
+        return [], []
+    resolved, waiting, may, to_tell = [], [], {}, {}
+    c.execute("""SELECT id, animal_id, owner_id, vet_id, vaccine_name, trade_locked FROM compliance_cases
+                  WHERE animal_id IN %s AND stage NOT IN ('resolved','waived') FOR UPDATE""", (list(events),))
+    cases = [k for k in c.fetchall() if protocols.is_dose(event_type, k['vaccine_name'])]
+    if not cases:
+        return [], []
+    # An old dose entered as history doesn't make today's dose any less due, and
+    # must not take the place of the newer dose that does satisfy the case.
+    due, latest = _still_due(c, [k['animal_id'] for k in cases])
+    for case in cases:
+        which = (case['animal_id'], case['vaccine_name'])
+        if which in due or latest.get(which) != events[case['animal_id']]:
+            continue
+        if case['trade_locked']:
+            if case['owner_id'] not in may:
+                may[case['owner_id']] = _vet_scope(c, user, case['owner_id'])[1]
+            if not may[case['owner_id']]:
+                c.execute("UPDATE compliance_cases SET vaccinated_event_id=%s WHERE id=%s", (events[case['animal_id']], case['id']))
+                _log_action(c, case['id'], 'vaccinated', user['id'], user['role'],
+                            f"{event_type} logged. Still locked until a vet certifies it.")
+                waiting.append(case['vaccine_name'])
+                if case['vet_id'] and case['vet_id'] != user['id']:
+                    to_tell[case['vet_id']] = to_tell.get(case['vet_id'], 0) + 1
+                continue
+        c.execute("""UPDATE compliance_cases
+                        SET stage='resolved', trade_locked=FALSE, stage_due=NULL,
+                            deferred_until=NULL, resolved_at=NOW(), resolved_event_id=%s,
+                            vaccinated_event_id=NULL
+                      WHERE id=%s""", (events[case['animal_id']], case['id']))
+        _log_action(c, case['id'], 'resolved', user['id'], user['role'],
+                    f"{event_type} logged — requirement met.")
+        if case['trade_locked']:
+            _log_action(c, case['id'], 'unlocked', user['id'], user['role'],
+                        'Trade lockout lifted: a vet recorded the vaccination.')
+            _relist_after_unlock(c, case['animal_id'])
+        resolved.append(case['vaccine_name'])
+    for vet_id, n in to_tell.items():
+        create_notification(c, vet_id, 'compliance', 'Vaccination to certify',
+                            f"{n} locked animal{'' if n == 1 else 's'} recorded as vaccinated. Check and certify in Follow-Ups.")
+    return resolved, waiting
+
+
+def _vet_scope(c, user, owner_id):
+    """(may work on this farmer's cases, may lift a trade lock on them).
+    Same area rule as a clearance signature. An extension officer in the field
+    records and follows up, but isn't a vet, so can't lift a lock."""
+    if user['role'] != 'Veterinarian' or user['verification_status'] != 'verified':
+        return False, False
+    import dvs as _dvs
+    posting = _dvs.posting_of(c, user)
+    if posting:
+        mine = posting['level'] != 'national' and _dvs.in_farm_area(c, posting, owner_id)
+        return mine, mine and posting['level'] != 'field'
+    c.execute("SELECT 1 FROM dvs_postings WHERE user_id=%s LIMIT 1", (user['id'],))
+    if c.fetchone():   # a DVS officer whose posting has ended keeps no powers from it
+        return False, False
+    c.execute("SELECT province FROM users WHERE id=%s", (owner_id,))
+    mine = bool(user.get('province')) and (c.fetchone() or {}).get('province') == user['province']
+    return mine, mine
 
 
 @app.route('/health-events', methods=['POST'])
@@ -2198,15 +2338,26 @@ def add_health_event():
     d = request.json
     db = get_db()
     c = db.cursor()
-    c.execute("SELECT owner_id, name FROM animals WHERE id = %s", (d['animal_id'],))
+    c.execute("SELECT owner_id, name, birth_date FROM animals WHERE id = %s", (d['animal_id'],))
     animal = c.fetchone()
     if not animal:
         db.close(); return jsonify({"error": "Animal not found"}), 404
     if g.current_user['role'] == 'Farmer' and animal['owner_id'] != g.current_user['id']:
         db.close(); return jsonify({"error": "You can only log events for your own animals"}), 403
 
-    next_due_date = d.get('next_due_date') or None
-    event_date = (d.get('event_date') or '').strip()  # lets a farmer backdate "when it actually happened"
+    # event_date lets a farmer backdate "when it actually happened". Same rules as a group record.
+    import herd as _herd
+    try:
+        event_date, day = _herd.when(d.get('event_date'))
+        next_due_date = _herd.when(d.get('next_due_date'))[1]
+        if day and day > _herd.today():
+            raise _herd.Bad('The date is in the future.')
+        if day and animal['birth_date'] and day < animal['birth_date']:
+            raise _herd.Bad('That date is before the animal was born.')
+        if next_due_date and next_due_date <= (day or _herd.today()):
+            raise _herd.Bad('The next date must be after the day it was done.')
+    except _herd.Bad as e:
+        db.close(); return jsonify({"error": str(e)}), 400
 
     if event_date:
         c.execute("""
@@ -2220,26 +2371,7 @@ def add_health_event():
         """, (d['animal_id'], animal['name'], d['event_type'], d.get('notes', ''), g.current_user['id'], next_due_date))
     event_id = c.lastrowid
 
-    # Logging the shot is what closes the case — the ladder never has to be
-    # unwound by hand, and a trade lockout lifts the moment the animal is
-    # actually vaccinated. Matching is on the protocol name the case was
-    # opened under, the same prefix rule the schedule UI uses.
-    resolved = []
-    c.execute("""SELECT id, vaccine_name, trade_locked FROM compliance_cases
-                  WHERE animal_id = %s AND stage NOT IN ('resolved','waived')""", (d['animal_id'],))
-    for case in c.fetchall():
-        if not d['event_type'].lower().startswith(case['vaccine_name'].lower()):
-            continue
-        c.execute("""UPDATE compliance_cases
-                        SET stage='resolved', trade_locked=FALSE, stage_due=NULL,
-                            deferred_until=NULL, resolved_at=NOW(), resolved_event_id=%s
-                      WHERE id=%s""", (event_id, case['id']))
-        _log_action(c, case['id'], 'resolved', g.current_user['id'], g.current_user['role'],
-                    f"{d['event_type']} logged — requirement met.")
-        if case['trade_locked']:
-            _log_action(c, case['id'], 'unlocked', g.current_user['id'], g.current_user['role'],
-                        'Trade lockout lifted automatically once the vaccination was recorded.')
-        resolved.append(case['vaccine_name'])
+    resolved, waiting = _close_cases(c, {d['animal_id']: event_id}, d['event_type'], g.current_user)
 
     db.commit()
     c.execute("SELECT * FROM health_events WHERE id = %s", (event_id,))
@@ -2247,8 +2379,10 @@ def add_health_event():
     db.close()
     msg = "Health event logged ✅"
     if resolved:
-        msg += f" — compliance case closed for {', '.join(resolved)}, this animal can trade again."
-    return jsonify({"id": event_id, "message": msg, "event": event, "resolved_cases": resolved})
+        msg += f" — compliance case closed for {', '.join(resolved)}."
+    if waiting:
+        msg += f" This animal stays blocked from sale until a vet certifies the {', '.join(waiting)}."
+    return jsonify({"id": event_id, "message": msg, "event": event, "resolved_cases": resolved, "awaiting_vet": waiting})
 
 
 # ── VACCINATION COMPLIANCE ────────────────────────────────────
@@ -2264,6 +2398,14 @@ def _log_action(c, case_id, action, actor_id=None, actor_role=None, notes=''):
         INSERT INTO compliance_actions (case_id, action, actor_id, actor_role, notes)
         VALUES (%s,%s,%s,%s,%s)
     """, (case_id, action, actor_id, actor_role, (notes or '')[:400]))
+
+
+def _latest_dose(events, vaccine_name, today):
+    """The newest record of this vaccine that counts: not dated in the future
+    and not one a vet has refused to certify."""
+    doses = [e for e in events if e['event_date'] and e['event_date'].date() <= today
+             and not e['refused_at'] and protocols.is_dose(e['event_type'], vaccine_name)]
+    return max(doses, key=lambda e: (e['event_date'], e['id']), default=None)
 
 
 def _due_occurrences(animal, events, today):
@@ -2286,16 +2428,12 @@ def _due_occurrences(animal, events, today):
 
     for v in protocols.enforceable_vaccines(animal['species']):
         first_due = birth + datetime.timedelta(days=v['age'])
-        matching = sorted(
-            [e for e in events if (e['event_type'] or '').lower().startswith(v['name'].lower())],
-            key=lambda e: e['event_date'], reverse=True
-        )
-        if not matching:
+        last = _latest_dose(events, v['name'], today)
+        if not last:
             if today > first_due:
                 out.append((v['name'], first_due))
             continue
 
-        last = matching[0]
         nxt = last.get('next_due_date')
         if not nxt and v['interval_days']:
             # Logged without a next date — fall back to the protocol interval
@@ -2311,6 +2449,27 @@ def _due_occurrences(animal, events, today):
     return out
 
 
+def _still_due(c, animal_ids):
+    """({(animal id, vaccine)} overdue today, {(animal id, vaccine): id of its newest dose}),
+    going by everything recorded so far."""
+    c.execute("SELECT id, species, birth_date FROM animals WHERE id IN %s", (animal_ids,))
+    animals = c.fetchall()
+    c.execute("SELECT id, animal_id, event_type, event_date, next_due_date, refused_at FROM health_events WHERE animal_id IN %s", (animal_ids,))
+    events = {}
+    for e in c.fetchall():
+        events.setdefault(e['animal_id'], []).append(e)
+    import herd as _herd
+    today = _herd.today()
+    due = {(a['id'], v) for a in animals for v, _ in _due_occurrences(a, events.get(a['id'], []), today)}
+    latest = {}
+    for a in animals:
+        for v in protocols.enforceable_vaccines(a['species']):
+            dose = _latest_dose(events.get(a['id'], []), v['name'], today)
+            if dose:
+                latest[(a['id'], v['name'])] = dose['id']
+    return due, latest
+
+
 def sync_compliance(db, owner_id=None, province=None):
     """Open cases for newly-overdue doses and auto-advance stale ones.
 
@@ -2319,7 +2478,8 @@ def sync_compliance(db, owner_id=None, province=None):
     is idempotent — uniq_case_occurrence stops duplicate cases, and each stage
     only advances once its grace period has actually elapsed.
     """
-    today = datetime.date.today()
+    import herd as _herd
+    today = _herd.today()
     c = db.cursor()
 
     sql = """SELECT a.id, a.name, a.species, a.birth_date, a.owner_id,
@@ -2334,11 +2494,23 @@ def sync_compliance(db, owner_id=None, province=None):
     c.execute(sql, params)
     animals = c.fetchall()
 
+    ids = [a['id'] for a in animals]
+    events, known = {}, set()
+    if ids:
+        c.execute("""SELECT id, animal_id, event_type, event_date, next_due_date, refused_at
+                     FROM health_events WHERE animal_id IN %s""", (ids,))
+        for e in c.fetchall():
+            events.setdefault(e['animal_id'], []).append(e)
+        c.execute("SELECT animal_id, vaccine_name, due_date, stage FROM compliance_cases WHERE animal_id IN %s", (ids,))
+        for k in c.fetchall():
+            known.add((k['animal_id'], k['vaccine_name'], k['due_date']))
+            if k['stage'] not in ('resolved', 'waived'):
+                known.add((k['animal_id'], k['vaccine_name']))   # one open case per vaccine
+
     for a in animals:
-        c.execute("""SELECT event_type, event_date, next_due_date
-                     FROM health_events WHERE animal_id = %s""", (a['id'],))
-        events = c.fetchall()
-        for vaccine_name, due_date in _due_occurrences(a, events, today):
+        for vaccine_name, due_date in _due_occurrences(a, events.get(a['id'], []), today):
+            if (a['id'], vaccine_name, due_date) in known or (a['id'], vaccine_name) in known:
+                continue
             c.execute("""
                 INSERT IGNORE INTO compliance_cases
                     (animal_id, owner_id, vaccine_name, species, due_date,
@@ -2379,37 +2551,91 @@ def _case_row_sql():
     return """
         SELECT cc.*, a.name AS animal_name, a.tag_id, a.image_url,
                u.full_name AS owner_name, u.phone AS owner_phone,
-               v.full_name AS vet_name
+               v.full_name AS vet_name,
+               he.event_type AS vaccinated_with, he.event_date AS vaccinated_on, he.notes AS vaccinated_notes,
+               hb.full_name AS vaccinated_by
         FROM compliance_cases cc
         JOIN animals a ON cc.animal_id = a.id
         JOIN users u   ON cc.owner_id  = u.id
         LEFT JOIN users v ON cc.vet_id = v.id
+        LEFT JOIN health_events he ON he.id = cc.vaccinated_event_id
+        LEFT JOIN users hb ON hb.id = he.performed_by
     """
 
 
-def animal_trade_block(c, animal_id):
+def lock_animal(db, c, animal_id):
+    """Locks one animal until commit and returns its current row, or None.
+
+    Sales, transfers, theft reports and trade lockouts all take this lock, so
+    one of them waits for the other. MySQL shows a transaction the data as it
+    was at its first read, so that transaction is ended first: everything read
+    after this call is current. Don't call it with unsaved changes."""
+    db.rollback()
+    c.execute("SELECT * FROM animals WHERE id=%s FOR UPDATE", (animal_id,))
+    return c.fetchone()
+
+
+def move_animal(c, animal_id, new_owner_id):
+    """Changes the owner. Open vaccination cases go with the animal."""
+    c.execute("UPDATE animals SET owner_id=%s WHERE id=%s", (new_owner_id, animal_id))
+    c.execute("""UPDATE compliance_cases cc JOIN users u ON u.id=%s
+                    SET cc.owner_id=u.id, cc.province=u.province, cc.district=u.district, cc.conditional_clearance=FALSE
+                  WHERE cc.animal_id=%s AND cc.stage NOT IN ('resolved','waived')""", (new_owner_id, animal_id))
+    c.execute("UPDATE animal_transfers SET status='cancelled' WHERE animal_id=%s AND status='pending'", (animal_id,))
+
+
+def _relist_after_unlock(c, animal_id):
+    """A lockout takes a live listing off the market. Once nothing blocks the
+    animal it goes back, but only if police cleared that same listing."""
+    if animal_trade_block(c, animal_id):
+        return
+    c.execute("""UPDATE marketplace_listings m JOIN animals a ON a.id=m.animal_id AND a.owner_id=m.user_id
+                    SET m.status='available'
+                  WHERE m.animal_id=%s AND m.status='pending_clearance'
+                    AND (SELECT sc.status FROM sale_clearances sc WHERE sc.listing_id=m.id AND sc.animal_id=m.animal_id
+                          ORDER BY sc.id DESC LIMIT 1)='cleared'""", (animal_id,))
+
+
+def animal_trade_block(c, animal_id, transfer=False, listing_id=None):
     """Why this animal can't be traded right now, or None if it can.
 
     Called by the listing and clearance paths — a locked animal must not
     reach the marketplace, but a vet's conditional clearance overrides the
-    lock so a farmer who needs the cash can still sell.
+    lock so a farmer who needs the cash can still sell. That covers one
+    Marketplace sale, which the police clear. It doesn't cover a transfer code.
+    It ends with the sale, a refused vaccination record, a new lock, the vet's
+    review date, or when a vet takes it back. It belongs to one listing: give
+    `listing_id` to check that one, or 0 for a listing about to be made.
     A stolen animal is blocked outright (no override).
     """
     import theft as _theft
-    if _theft.open_report(c, animal_id):
-        return _theft.STOLEN_BLOCK
+    stolen = _theft.stolen(c, animal_id)
+    if stolen:
+        return stolen
     c.execute("""
-        SELECT vaccine_name, due_date FROM compliance_cases
-         WHERE animal_id = %s AND stage = 'penalty'
-           AND trade_locked = TRUE AND conditional_clearance = FALSE
+        SELECT vaccine_name, vaccinated_event_id, conditional_clearance, conditional_until, conditional_listing_id FROM compliance_cases
+         WHERE animal_id = %s AND stage NOT IN ('resolved','waived') AND trade_locked = TRUE
     """, (animal_id,))
-    rows = c.fetchall()
+    import herd as _herd
+    today = _herd.today()
+    dated = lambda r: r['conditional_until'] and r['conditional_until'] >= today
+    same = lambda r: listing_id is None or r['conditional_listing_id'] in (None, listing_id)
+    rows = [r for r in c.fetchall() if not (r['conditional_clearance'] and not transfer and dated(r) and same(r))]
     if not rows:
         return None
+    if all(r['conditional_clearance'] for r in rows):
+        if not all(dated(r) for r in rows):
+            return "The vet's permission to sell this animal has reached its review date. Ask the vet to review it."
+        if transfer:
+            return "A vet allowed one Marketplace sale of this animal. That doesn't cover a transfer code."
+        return "The vet's permission was for an earlier listing of this animal. Ask the vet to confirm it for a new one."
     names = ', '.join(r['vaccine_name'] for r in rows)
+    if all(r['vaccinated_event_id'] for r in rows):
+        return (f"This animal is under a vaccination trade lockout ({names}). "
+                f"The vaccination is recorded. A vet must certify it before the animal can be sold.")
     return (f"This animal is under a vaccination trade lockout ({names}). "
-            f"Log the outstanding vaccination — or ask your vet for a conditional "
-            f"clearance — and the lockout lifts immediately.")
+            f"Record the outstanding vaccination and a vet will certify it, "
+            f"or ask your vet for a conditional clearance.")
 
 
 @app.route('/compliance/cases', methods=['GET'])
@@ -2426,6 +2652,14 @@ def list_compliance_cases():
             province = g.current_user.get('province')
             sync_compliance(db, province=province)
             where, params = " WHERE cc.province = %s", [province]
+            import dvs as _dvs
+            posting = _dvs.posting_of(db.cursor(), g.current_user)
+            if posting and posting['level'] != 'national':
+                area, params = _dvs.farm_area(db.cursor(), posting)
+                where = f" WHERE {area}"
+            if role == 'Police':
+                w, wa = officers.world(g.current_user)
+                where += f" AND {w}"; params += wa
         else:
             return jsonify({"error": "Not authorized to view compliance cases"}), 403
 
@@ -2440,12 +2674,18 @@ def list_compliance_cases():
 
         c = db.cursor()
         c.execute(_case_row_sql() + where + """
-            ORDER BY FIELD(cc.stage,'penalty','notice','vet_followup','reminder','deferred','resolved','waived'),
+            ORDER BY (cc.trade_locked AND cc.vaccinated_event_id IS NOT NULL) DESC,
+                     FIELD(cc.stage,'penalty','notice','vet_followup','reminder','deferred','resolved','waived'),
                      cc.due_date ASC
             LIMIT 300
         """, params)
         cases = c.fetchall()
+        may = {}
         for case in cases:
+            if role == 'Veterinarian':
+                if case['owner_id'] not in may:
+                    may[case['owner_id']] = _vet_scope(c, g.current_user, case['owner_id'])
+                case['can_act'], case['can_unlock'] = may[case['owner_id']]
             c.execute("""SELECT ca.*, u.full_name AS actor_name
                            FROM compliance_actions ca
                            LEFT JOIN users u ON ca.actor_id = u.id
@@ -2545,25 +2785,45 @@ def act_on_compliance_case(case_id):
     """The vet's decisions on a case.
 
     Every stage past 'vet_followup' happens here and only here — the system
-    proposes, a vet disposes. A lockout is never applied by a timer.
+    proposes, a vet disposes. A lockout is never applied by a timer, and
+    never lifted by the farmer's own record: 'certify' does that.
     """
     d = request.json or {}
     action = d.get('action')
     notes = (d.get('notes') or '').strip()[:400]
     valid = ('claim', 'issue_notice', 'apply_lockout', 'accept_deferral',
-             'reject_deferral', 'conditional_clearance', 'waive')
+             'reject_deferral', 'conditional_clearance', 'revoke_clearance', 'waive', 'certify', 'refuse_record')
     if action not in valid:
         return jsonify({"error": f"action must be one of {', '.join(valid)}"}), 400
 
     db = get_db()
     try:
         c = db.cursor()
-        c.execute("SELECT * FROM compliance_cases WHERE id = %s", (case_id,))
+        c.execute("SELECT animal_id FROM compliance_cases WHERE id = %s", (case_id,))
         case = c.fetchone()
         if not case:
             return jsonify({"error": "Case not found"}), 404
-        if case['stage'] in ('resolved',):
-            return jsonify({"error": "This case is already resolved"}), 400
+        lock_animal(db, c, case['animal_id'])
+        c.execute("SELECT * FROM compliance_cases WHERE id = %s FOR UPDATE", (case_id,))
+        case = c.fetchone()
+        if not case:
+            return jsonify({"error": "Case not found"}), 404
+        if case['stage'] in ('resolved', 'waived'):
+            return jsonify({"error": "This case is already closed"}), 400
+        can_act, can_unlock = _vet_scope(c, g.current_user, case['owner_id'])
+        if not can_act:
+            return jsonify({"error": "This farm is outside your area"}), 403
+        lifts = action in ('certify', 'refuse_record', 'conditional_clearance', 'revoke_clearance', 'waive', 'accept_deferral')
+        if lifts and not can_unlock:
+            return jsonify({"error": "Only a district or provincial vet can decide this"}), 403
+        reported = case['trade_locked'] and case['vaccinated_event_id']
+        if action in ('certify', 'refuse_record'):
+            if not reported:
+                return jsonify({"error": "No vaccination is waiting to be certified on this case"}), 409
+            if d.get('event_id') != case['vaccinated_event_id']:
+                return jsonify({"error": "A newer vaccination was recorded. Reload and check it first."}), 409
+        elif reported and action in ('accept_deferral', 'reject_deferral', 'conditional_clearance', 'waive'):
+            return jsonify({"error": "A vaccination is recorded on this case. Certify it, or say why not."}), 409
 
         vet_id = g.current_user['id']
         today = datetime.date.today()
@@ -2571,6 +2831,36 @@ def act_on_compliance_case(case_id):
         if action == 'claim':
             c.execute("UPDATE compliance_cases SET vet_id=%s WHERE id=%s", (vet_id, case_id))
             _log_action(c, case_id, 'escalated', vet_id, 'Veterinarian', notes or 'Vet took over follow-up.')
+
+        elif action == 'certify':
+            if not notes:
+                return jsonify({"error": "Write how you checked the vaccination, e.g. the batch number or a farm visit"}), 400
+            due, latest = _still_due(c, [case['animal_id']])
+            which = (case['animal_id'], case['vaccine_name'])
+            if latest.get(which) != case['vaccinated_event_id']:
+                return jsonify({"error": "This is no longer the animal's newest record for this vaccine. The vaccination needs recording again."}), 409
+            if which in due:
+                return jsonify({"error": "The next dose is now overdue too, so this can't be certified. The animal needs vaccinating again."}), 409
+            c.execute("""UPDATE compliance_cases
+                            SET stage='resolved', trade_locked=FALSE, vet_id=%s, stage_due=NULL, deferred_until=NULL,
+                                resolved_at=NOW(), resolved_event_id=vaccinated_event_id, vaccinated_event_id=NULL
+                          WHERE id=%s""", (vet_id, case_id))
+            _log_action(c, case_id, 'certified', vet_id, 'Veterinarian', notes)
+            _log_action(c, case_id, 'unlocked', vet_id, 'Veterinarian', 'Trade lockout lifted: a vet certified the vaccination.')
+            create_notification(c, case['owner_id'], 'compliance', 'Vaccination certified',
+                                f"A vet certified the {case['vaccine_name']}. This block on selling the animal is lifted.",
+                                related_user_id=vet_id, animal_id=case['animal_id'])
+
+        elif action == 'refuse_record':
+            if not notes:
+                return jsonify({"error": "Say why the vaccination can't be certified. The farmer will see it."}), 400
+            c.execute("UPDATE health_events SET refused_at=NOW() WHERE id=%s", (case['vaccinated_event_id'],))
+            # A record that proved wrong also ends an earlier permission to sell.
+            c.execute("UPDATE compliance_cases SET vaccinated_event_id=NULL, conditional_clearance=FALSE, vet_id=%s WHERE id=%s", (vet_id, case_id))
+            c.execute("UPDATE marketplace_listings SET status='pending_clearance' WHERE animal_id=%s AND status='available'", (case['animal_id'],))
+            _log_action(c, case_id, 'not_certified', vet_id, 'Veterinarian', notes)
+            create_notification(c, case['owner_id'], 'compliance', 'Vaccination not certified',
+                                f"{case['vaccine_name']}: {notes}"[:400], related_user_id=vet_id, animal_id=case['animal_id'])
 
         elif action == 'issue_notice':
             if case['stage'] not in ('reminder', 'vet_followup', 'deferred'):
@@ -2598,7 +2888,7 @@ def act_on_compliance_case(case_id):
             if not notes:
                 return jsonify({"error": "Record why the lockout is justified — the farmer can dispute it"}), 400
             c.execute("""UPDATE compliance_cases
-                            SET stage='penalty', trade_locked=TRUE, vet_id=%s, stage_due=NULL
+                            SET stage='penalty', trade_locked=TRUE, conditional_clearance=FALSE, vet_id=%s, stage_due=NULL
                           WHERE id=%s""", (vet_id, case_id))
             _log_action(c, case_id, 'locked', vet_id, 'Veterinarian', notes)
             # Pull any live listing for this animal back off the market.
@@ -2608,13 +2898,14 @@ def act_on_compliance_case(case_id):
         elif action == 'accept_deferral':
             if not case['blocker_reason']:
                 return jsonify({"error": "No blocker has been reported on this case"}), 400
+            if not notes:
+                return jsonify({"error": "Record why this pause is accepted"}), 400
             days = int(d.get('days') or protocols.DEFER_DAYS.get(case['blocker_reason'], 30))
             c.execute("""UPDATE compliance_cases
-                            SET stage='deferred', trade_locked=FALSE, vet_id=%s,
+                            SET stage='deferred', trade_locked=FALSE, conditional_clearance=FALSE, vet_id=%s,
                                 deferred_until=DATE_ADD(CURDATE(), INTERVAL %s DAY), stage_due=NULL
                           WHERE id=%s""", (vet_id, days, case_id))
-            _log_action(c, case_id, 'defer_accepted', vet_id, 'Veterinarian',
-                        notes or f"Blocker accepted — paused {days} days.")
+            _log_action(c, case_id, 'defer_accepted', vet_id, 'Veterinarian', notes)
             if case['trade_locked']:
                 _log_action(c, case_id, 'unlocked', vet_id, 'Veterinarian', 'Lockout lifted with the deferral.')
 
@@ -2622,9 +2913,9 @@ def act_on_compliance_case(case_id):
             if not notes:
                 return jsonify({"error": "Say why the reported blocker was not accepted"}), 400
             c.execute("""UPDATE compliance_cases
-                            SET stage='vet_followup', vet_id=%s, blocker_reason=NULL,
+                            SET stage=IF(trade_locked, 'penalty', 'vet_followup'), vet_id=%s, blocker_reason=NULL,
                                 deferred_until=NULL,
-                                stage_due=DATE_ADD(CURDATE(), INTERVAL %s DAY)
+                                stage_due=IF(trade_locked, NULL, DATE_ADD(CURDATE(), INTERVAL %s DAY))
                           WHERE id=%s""", (vet_id, protocols.GRACE_DAYS['vet_followup'], case_id))
             _log_action(c, case_id, 'defer_rejected', vet_id, 'Veterinarian', notes)
 
@@ -2634,19 +2925,44 @@ def act_on_compliance_case(case_id):
             # lockout from being ruinous for someone with one beast to sell.
             if not notes:
                 return jsonify({"error": "Record the condition attached to this clearance"}), 400
-            c.execute("""UPDATE compliance_cases
-                            SET conditional_clearance=TRUE, vet_id=%s WHERE id=%s""", (vet_id, case_id))
-            _log_action(c, case_id, 'conditional_clearance', vet_id, 'Veterinarian', notes)
+            if not case['trade_locked']:
+                return jsonify({"error": "This animal isn't blocked from sale"}), 409
+            import herd as _herd
+            try:
+                until = datetime.date.fromisoformat(str(d.get('until') or '')[:10])
+            except ValueError:
+                return jsonify({"error": "Choose the date this permission must be reviewed"}), 400
+            if until < _herd.today():
+                return jsonify({"error": "The review date has already passed"}), 400
+            c.execute("SELECT id FROM marketplace_listings WHERE animal_id=%s AND status IN ('available','pending_clearance') ORDER BY id DESC LIMIT 1", (case['animal_id'],))
+            live = c.fetchone()
+            c.execute("""UPDATE compliance_cases SET conditional_clearance=TRUE, conditional_until=%s, conditional_listing_id=%s, vet_id=%s
+                          WHERE id=%s""", (until, live and live['id'], vet_id, case_id))
+            _log_action(c, case_id, 'conditional_clearance', vet_id, 'Veterinarian', f"Until {until.strftime('%d %b %Y')}. {notes}"[:400])
+            create_notification(c, case['owner_id'], 'compliance', 'A vet allowed one sale',
+                                f"One Marketplace sale until {until.strftime('%d %b %Y')}. {notes}"[:400], related_user_id=vet_id, animal_id=case['animal_id'])
+
+        elif action == 'revoke_clearance':
+            if not notes:
+                return jsonify({"error": "Say why the permission to sell is ending. The farmer will see it."}), 400
+            if not case['conditional_clearance']:
+                return jsonify({"error": "There is no permission to sell on this case"}), 409
+            c.execute("UPDATE compliance_cases SET conditional_clearance=FALSE, vet_id=%s WHERE id=%s", (vet_id, case_id))
+            c.execute("UPDATE marketplace_listings SET status='pending_clearance' WHERE animal_id=%s AND status='available'", (case['animal_id'],))
+            _log_action(c, case_id, 'clearance_revoked', vet_id, 'Veterinarian', notes)
+            create_notification(c, case['owner_id'], 'compliance', 'Permission to sell ended', notes[:400], related_user_id=vet_id, animal_id=case['animal_id'])
 
         elif action == 'waive':
             if not notes:
                 return jsonify({"error": "Record why this requirement does not apply"}), 400
             c.execute("""UPDATE compliance_cases
                             SET stage='waived', trade_locked=FALSE, vet_id=%s,
-                                resolved_at=NOW(), stage_due=NULL
+                                resolved_at=NOW(), stage_due=NULL, vaccinated_event_id=NULL
                           WHERE id=%s""", (vet_id, case_id))
             _log_action(c, case_id, 'waived', vet_id, 'Veterinarian', notes)
 
+        if lifts and action not in ('refuse_record', 'revoke_clearance'):
+            _relist_after_unlock(c, case['animal_id'])
         db.commit()
         c.execute(_case_row_sql() + " WHERE cc.id = %s", (case_id,))
         return jsonify({"case": c.fetchone(), "message": "Case updated ✅"})
@@ -2667,6 +2983,9 @@ def compliance_summary():
         elif role in ('Veterinarian', 'Police', 'Admin'):
             sync_compliance(db, province=g.current_user.get('province'))
             where, params = "cc.province = %s", [g.current_user.get('province')]
+            if role == 'Police':
+                w, wa = officers.world(g.current_user)
+                where += f" AND cc.owner_id IN (SELECT u.id FROM users u WHERE {w})"; params += wa
         else:
             return jsonify({"error": "Not authorized"}), 403
         c = db.cursor()
@@ -2675,7 +2994,7 @@ def compliance_summary():
         by_stage = {r['stage']: r['n'] for r in c.fetchall()}
         c.execute(f"""SELECT COUNT(*) AS n FROM compliance_cases cc
                        WHERE {where} AND cc.trade_locked = TRUE
-                         AND cc.conditional_clearance = FALSE""", params)
+                         AND (cc.conditional_clearance = FALSE OR cc.conditional_until IS NULL OR cc.conditional_until < CURDATE())""", params)
         locked = c.fetchone()['n']
         return jsonify({
             "by_stage": by_stage,
@@ -2840,8 +3159,12 @@ def animal_timeline(animal_id):
             'locked': 'Trade lockout applied',
             'unlocked': 'Trade lockout lifted',
             'conditional_clearance': 'Conditional sale clearance granted',
+            'clearance_revoked': 'Conditional sale clearance ended by the vet',
             'resolved': 'Vaccination logged — case closed',
             'waived': 'Requirement waived',
+            'vaccinated': 'Vaccination recorded, waiting for a vet to certify',
+            'certified': 'Vaccination certified by a vet',
+            'not_certified': 'Vaccination not certified',
         }
         for a in c.fetchall():
             add(a['created_at'], 'compliance',
@@ -3089,7 +3412,8 @@ def get_listings():
         FROM marketplace_listings ml JOIN users u ON ml.user_id = u.id
         WHERE ml.status = 'available' AND """ + _lp_visible() + """
     """
-    params = []
+    w, params = officers.world(g.current_user)
+    sql += f" AND {w}"
     if category:
         sql += " AND ml.category = %s"; params.append(category)
     if q:
@@ -3155,7 +3479,7 @@ def create_animal_transfer(animal_id):
         db.close(); return jsonify({"error": "Animal not found"}), 404
     if animal['owner_id'] != g.current_user['id']:
         db.close(); return jsonify({"error": "You can only transfer your own animals"}), 403
-    block = animal_trade_block(c, animal_id)
+    block = animal_trade_block(c, animal_id, transfer=True)
     if block:
         db.close(); return jsonify({"error": block, "trade_locked": True}), 409
     if _active_marketplace_listing(c, animal_id):
@@ -3237,13 +3561,20 @@ def claim_animal_transfer():
         return jsonify({"error": "This transfer code has expired — ask the seller for a new one"}), 410
     if transfer['from_owner_id'] == g.current_user['id']:
         db.close(); return jsonify({"error": "You can't claim your own animal"}), 400
-    import theft as _theft
-    if _theft.open_report(c, transfer['animal_id']):
-        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
+    # The code may be days old: check everything again, with the animal locked.
+    animal = lock_animal(db, c, transfer['animal_id'])
+    c.execute("SELECT status FROM animal_transfers WHERE id=%s FOR UPDATE", (transfer['id'],))
+    if (c.fetchone() or {}).get('status') != 'pending' or not animal or animal['owner_id'] != transfer['from_owner_id']:
+        db.close(); return jsonify({"error": "Invalid or already-used transfer code"}), 404
+    block = animal_trade_block(c, transfer['animal_id'], transfer=True)
+    if block:
+        db.close(); return jsonify({"error": block, "trade_locked": True}), 409
+    if _active_marketplace_listing(c, transfer['animal_id']):
+        db.close(); return jsonify({"error": "The seller has listed this animal on the Marketplace. They must withdraw the listing first."}), 409
 
-    c.execute("UPDATE animals SET owner_id=%s WHERE id=%s", (g.current_user['id'], transfer['animal_id']))
     c.execute("UPDATE animal_transfers SET status='claimed', claimed_by=%s, claimed_at=NOW() WHERE id=%s",
               (g.current_user['id'], transfer['id']))
+    move_animal(c, transfer['animal_id'], g.current_user['id'])
     create_notification(
         c, transfer['from_owner_id'], 'transfer_claimed',
         f"{transfer['animal_name']} transferred",
@@ -3286,9 +3617,10 @@ def list_animal_transfers():
     params = []
     if status:
         sql += " AND at.status = %s"; params.append(status)
-    sql += " ORDER BY at.created_at DESC LIMIT 200"
+    w, wa = officers.world(g.current_user, 'seller')
+    sql += f" AND {w} ORDER BY at.created_at DESC LIMIT 200"; params += wa
     c.execute(sql, params)
-    rows = c.fetchall()
+    rows = officers.hide_names(c.fetchall(), 'seller_id', 'seller_name', 'seller_phone', 'buyer_id', 'buyer_name', 'buyer_phone', 'transfer_code')
     db.close()
     return jsonify(rows)
 
@@ -3318,7 +3650,7 @@ def add_listing():
         # market. This is the whole penalty — there is no fine — and it is
         # scoped to the one animal, so the seller's other stock, feed and
         # produce listings are untouched.
-        block = animal_trade_block(c, animal_id) if animal else None
+        block = animal_trade_block(c, animal_id, listing_id=0) if animal else None
         # An animal that's already sold, or already has a listing awaiting
         # clearance / live on the marketplace, must not be listed again —
         # otherwise a sold animal could be re-posted and traded a second time.
@@ -3354,6 +3686,9 @@ def add_listing():
     ))
     listing_id = c.lastrowid
     clearance_id = None
+    if animal_id:      # a vet's permission to sell belongs to the first listing made with it
+        c.execute("""UPDATE compliance_cases SET conditional_listing_id=%s
+                      WHERE animal_id=%s AND conditional_clearance AND conditional_listing_id IS NULL""", (listing_id, animal_id))
 
     if photo and photo.filename:
         try:
@@ -3464,7 +3799,7 @@ def get_clearances():
     sql = """
         SELECT sc.*, a.name AS animal_name, a.species, a.tag_id, a.brand_id, a.image_url AS animal_image_url,
                ml.product_name, u.full_name AS seller_name, u.phone AS seller_phone,
-               u.national_id_number AS seller_national_id, u.address AS seller_address,
+               u.national_id_number AS seller_national_id, u.address AS seller_address, u.district,
                vo.full_name AS vet_officer_name
         FROM sale_clearances sc
         JOIN animals a ON sc.animal_id = a.id
@@ -3478,9 +3813,14 @@ def get_clearances():
         sql += " AND u.province = %s"; params.append(g.current_user.get('province'))
     if status:
         sql += " AND sc.status = %s"; params.append(status)
+    for part, args in (officers.world(g.current_user), officers.area(c)):
+        sql += f" AND {part}"; params += args
     sql += " ORDER BY sc.created_at ASC"
     c.execute(sql, params)
-    rows = c.fetchall()
+    rows = officers.hide_names(c.fetchall(), 'seller_id', 'seller_name', 'seller_phone', 'seller_national_id', 'seller_address', 'buyer_name',
+                               'buyer_national_id', 'buyer_address', 'leader_name', 'leader_village', 'buyer_destination', 'livestock_register_no', 'leader_reference', 'leader_na_reason', 'notes', 'transport_reference', 'animal_description_note',
+                               'leader_document_path', 'seller_signature_path', 'buyer_signature_path', 'vet_officer_signature_path',
+                               'officer_signature_path', 'officer_photo_path')
     db.close()
     return jsonify(rows)
 
@@ -3496,8 +3836,14 @@ def create_clearance():
     if not animal or animal['owner_id'] != g.current_user['id']:
         db.close(); return jsonify({"error": "You can only request clearance for your own animals"}), 403
     import theft as _theft
-    if _theft.open_report(c, d['animal_id']):
-        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
+    stolen = _theft.stolen(c, d['animal_id'])
+    if stolen:
+        db.close(); return jsonify({"error": stolen}), 409
+    if d.get('listing_id'):   # clearing one animal must not put another one on sale
+        c.execute("SELECT 1 FROM marketplace_listings WHERE id=%s AND user_id=%s AND animal_id=%s",
+                  (d['listing_id'], g.current_user['id'], d['animal_id']))
+        if not c.fetchone():
+            db.close(); return jsonify({"error": "That listing isn't for this animal"}), 400
     try:
         att = _leader_attestation(d)
         form392 = _form392_fields(d)
@@ -3539,6 +3885,18 @@ def resolve_clearance(clearance_id):
     row = c.fetchone()
     if not row:
         db.close(); return jsonify({"error": "Clearance not found"}), 404
+    animal = lock_animal(db, c, row['animal_id'])
+    if status == 'cleared' and (not animal or animal['owner_id'] != row['seller_id']):
+        db.close(); return jsonify({"error": "The seller no longer owns this animal"}), 409
+    # The first decision stands, with the officer and station that made it. A road check reads it later.
+    c.execute("SELECT status FROM sale_clearances WHERE id=%s FOR UPDATE", (clearance_id,))
+    if c.fetchone()['status'] != 'pending':
+        db.close(); return jsonify({"error": "This clearance was already decided. The seller must ask for a new one."}), 409
+    posting = officers.posting(c)
+    if posting and posting['kind'] != 'station':
+        db.close(); return jsonify({"error": "A police station signs clearances"}), 403
+    if not officers.in_area(c, row['seller_id']):
+        db.close(); return jsonify({"error": "This seller is outside your district"}), 403
 
     # A sale cannot be cleared until the traditional-authority step has been
     # answered — either a Sabuku/Mambo attestation, or an explicit reason why
@@ -3553,7 +3911,7 @@ def resolve_clearance(clearance_id):
         # can reach 'penalty' after a listing was already submitted, and a
         # movement permit for an unvaccinated animal is exactly what the
         # vaccination requirement exists to prevent.
-        block = animal_trade_block(c, row['animal_id'])
+        block = animal_trade_block(c, row['animal_id'], listing_id=row['listing_id'])
         if block:
             db.close()
             return jsonify({"error": block, "trade_locked": True}), 409
@@ -3589,11 +3947,13 @@ def resolve_clearance(clearance_id):
             WHERE id=%s
         """, (status, g.current_user['id'], d.get('notes'), clearance_id))
 
+    if posting:   # so a later check on the road can go back to this station
+        c.execute("UPDATE sale_clearances SET station_id=%s WHERE id=%s", (posting['unit_id'], clearance_id))
     c.execute("SELECT listing_id, animal_id FROM sale_clearances WHERE id=%s", (clearance_id,))
     listing_row = c.fetchone()
     if listing_row and listing_row['listing_id']:
         new_listing_status = 'available' if status == 'cleared' else 'withdrawn'
-        c.execute("UPDATE marketplace_listings SET status=%s WHERE id=%s", (new_listing_status, listing_row['listing_id']))
+        c.execute("UPDATE marketplace_listings SET status=%s WHERE id=%s AND status<>'sold'", (new_listing_status, listing_row['listing_id']))
 
     # The seller otherwise has no way to know their clearance moved at all —
     # they'd only find out by noticing the listing itself changed status.
@@ -3761,8 +4121,9 @@ def request_movement_permit():
     if not animal or animal['owner_id'] != g.current_user['id']:
         db.close(); return jsonify({"error": "You can only request a movement permit for your own animals"}), 403
     import theft as _theft
-    if _theft.open_report(c, d.get('animal_id')):
-        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
+    stolen = _theft.stolen(c, d.get('animal_id'))
+    if stolen:
+        db.close(); return jsonify({"error": stolen}), 409
     if not (d.get('from_district') or '').strip() or not (d.get('to_district') or '').strip():
         db.close(); return jsonify({"error": "from_district and to_district are required"}), 400
     try:
@@ -3833,7 +4194,9 @@ def get_movement_permit_queue():
         JOIN users u ON mp.owner_id = u.id
         WHERE u.province = %s
     """
-    params = [province]
+    w, wa = officers.world(g.current_user)
+    sql += f" AND {w}"
+    params = [province] + wa
     if status:
         sql += " AND mp.status = %s"; params.append(status)
     sql += " ORDER BY mp.created_at ASC"
@@ -3882,10 +4245,10 @@ def issue_movement_permit(permit_id):
     elif vet_rank == 'POSTING':
         db.close(); return jsonify({"error": "vet_rank must be 'VEA', 'AHI', or 'GVO'"}), 400
     import theft as _theft
-    c.execute("SELECT id FROM animals WHERE id=%s FOR UPDATE", (row['animal_id'],))
-    if _theft.open_report(c, row['animal_id']):
-        # Asked for before the theft report; it can't be signed while the report is open.
-        db.close(); return jsonify({"error": _theft.STOLEN_BLOCK}), 409
+    lock_animal(db, c, row['animal_id'])
+    stolen = _theft.stolen(c, row['animal_id'])
+    if stolen:   # asked for before the theft report; it can't be signed while the report is open
+        db.close(); return jsonify({"error": stolen}), 409
 
     try:
         rel_path = save_photo(signature, 'signatures', permit_id, suffix='vet-permit')
@@ -3971,7 +4334,7 @@ def place_bid(listing_id):
 
     db = get_db()
     c = db.cursor()
-    c.execute("SELECT status, category, product_name, user_id FROM marketplace_listings WHERE id=%s", (listing_id,))
+    c.execute("SELECT status, category, product_name, user_id, animal_id FROM marketplace_listings WHERE id=%s", (listing_id,))
     listing = c.fetchone()
     if not listing:
         db.close(); return jsonify({"error": "Listing not found"}), 404
@@ -3985,6 +4348,8 @@ def place_bid(listing_id):
         db.close()
         reason = "has not been cleared by police yet — bidding is disabled until clearance is granted" if listing['category'] == 'livestock' else "is no longer available"
         return jsonify({"error": f"This listing {reason}."}), 409
+    if listing['animal_id'] and animal_trade_block(c, listing['animal_id'], listing_id=listing_id):      # the reason is the seller's business
+        db.close(); return jsonify({"error": "This animal can't be sold right now, so offers are closed."}), 409
 
     c.execute("""
         INSERT INTO bids (listing_id, bidder_id, amount, message)
@@ -4072,17 +4437,22 @@ def accept_bid(listing_id, bid_id):
         db.close(); return jsonify({"error": "Listing not found"}), 404
     if listing['user_id'] != g.current_user['id']:
         db.close(); return jsonify({"error": "Only the listing owner can accept a bid"}), 403
-    if listing['status'] == 'sold':
+    # The bid may be days old: check everything again, with the animal locked.
+    animal = lock_animal(db, c, listing['animal_id'])
+    c.execute("SELECT user_id, status, product_name, animal_id FROM marketplace_listings WHERE id=%s FOR UPDATE", (listing_id,))
+    listing = c.fetchone()
+    if not listing or listing['status'] == 'sold':
         db.close(); return jsonify({"error": "This listing is already sold"}), 409
     if listing['animal_id']:
-        # A bid placed before the animal was reported stolen must not complete the sale.
-        # The row lock pairs with the one in theft.report_stolen.
-        import theft as _theft
-        c.execute("SELECT id FROM animals WHERE id=%s FOR UPDATE", (listing['animal_id'],))
-        if _theft.open_report(c, listing['animal_id']):
-            db.close(); return jsonify({"error": _theft.STOLEN_BLOCK, "trade_locked": True}), 409
+        if not animal or animal['owner_id'] != listing['user_id']:
+            db.close(); return jsonify({"error": "This animal is no longer yours to sell"}), 409
+        block = animal_trade_block(c, listing['animal_id'], listing_id=listing_id)
+        if block:
+            db.close(); return jsonify({"error": block, "trade_locked": True}), 409
+    if listing['status'] != 'available':
+        db.close(); return jsonify({"error": "This listing isn't live, so an offer can't be accepted. It may be waiting for police clearance."}), 409
 
-    c.execute("SELECT id, amount, status, bidder_id FROM bids WHERE id=%s AND listing_id=%s", (bid_id, listing_id))
+    c.execute("SELECT id, amount, status, bidder_id FROM bids WHERE id=%s AND listing_id=%s FOR UPDATE", (bid_id, listing_id))
     bid = c.fetchone()
     if not bid:
         db.close(); return jsonify({"error": "Bid not found"}), 404
@@ -4098,7 +4468,7 @@ def accept_bid(listing_id, bid_id):
     # owner_id-keyed, so the animal's full history follows it to the new
     # owner automatically; only the owner pointer itself needs to move.
     if listing['animal_id']:
-        c.execute("UPDATE animals SET owner_id=%s WHERE id=%s", (bid['bidder_id'], listing['animal_id']))
+        move_animal(c, listing['animal_id'], bid['bidder_id'])
 
     # Both sides of the sale get a real notification, each carrying the
     # other party's user id so the frontend can drop them straight into a
@@ -4193,7 +4563,8 @@ def send_broadcast():
     params = [target_role, province]
     if district:
         sql += " AND district=%s"; params.append(district)
-    c.execute(sql, params)
+    w, wa = officers.world(g.current_user, 'users')
+    c.execute(f"{sql} AND {w}", params + wa)
     targets = c.fetchall()
     import dvs as _dvs
     posting = _dvs.posting_of(c, g.current_user)
@@ -4665,7 +5036,8 @@ def list_vet_requests():
         JOIN users u ON vr.requested_by = u.id
         WHERE 1=1
     """
-    params = []
+    w, params = officers.world(g.current_user)
+    sql += f" AND {w}"
     if province:
         sql += " AND co.province = %s"; params.append(province)
     if status:
@@ -4748,8 +5120,8 @@ def report_outbreak():
     # happens once (if) this is confirmed.
     c.execute("""
         SELECT id FROM users
-        WHERE role IN ('Veterinarian','Police') AND officer_tier='national' AND account_status='active'
-    """)
+        WHERE role IN ('Veterinarian','Police') AND officer_tier='national' AND account_status='active' AND (avatar_seed <=> %s) = %s
+    """, (officers.DEMO_MARKER, officers.is_demo(g.current_user)))
     reviewers = c.fetchall()
     review_title = f"Verify outbreak report: {d['disease_name']}"
     review_message = f"{g.current_user['full_name']} reported {d['disease_name']} in {province}. Review and verify before it broadcasts to farmers."
@@ -4787,8 +5159,9 @@ def verify_outbreak(outbreak_id):
         db.close(); return jsonify({"error": f"This report has already been {outbreak['verified_status']}"}), 409
     # A demo DVS officer may only decide demo reports, and only demo farmers hear about them.
     import dvs as _dvs
-    demo = bool((_dvs.posting_of(c, g.current_user) or {}).get('is_demo'))
-    if demo and not _dvs.is_demo_user(c, outbreak['reported_by']):
+    reported_in_demo = _dvs.is_demo_user(c, outbreak['reported_by'])
+    demo = officers.is_demo(g.current_user) or reported_in_demo
+    if officers.is_demo(g.current_user) and not reported_in_demo:
         db.close(); return jsonify({"error": "A demo account can't decide a real report"}), 403
 
     new_status = 'verified' if action == 'verify' else 'rejected'
@@ -4856,8 +5229,12 @@ def get_outbreaks():
         WHERE o.verified_status = %s
     """
     params = [verified_status]
-    if requester.get('avatar_seed') != 'pfuma-demo-2026':     # confirmed in a demo: not a real warning
-        sql += " AND NOT EXISTS (SELECT 1 FROM users dv JOIN dvs_postings dp ON dp.user_id=dv.id WHERE dv.id=o.verified_by AND dp.is_demo)"
+    if not officers.is_demo(requester):     # reported or confirmed in a demo: not a real warning
+        sql += " AND NOT (u.avatar_seed <=> %s) AND NOT EXISTS (SELECT 1 FROM users dv WHERE dv.id=o.verified_by AND dv.avatar_seed=%s)"
+        params += [officers.DEMO_MARKER] * 2
+    else:
+        w, wa = officers.world(requester)
+        sql += f" AND {w}"; params += wa
     if province:
         sql += " AND o.province = %s"; params.append(province)
     if status:
@@ -4885,6 +5262,9 @@ def update_outbreak(outbreak_id):
         db.close(); return jsonify({"error": "Outbreak not found"}), 404
     if row['reported_by'] != g.current_user['id'] and g.current_user['role'] != 'Police':
         db.close(); return jsonify({"error": "Only the reporting officer or Police can update this"}), 403
+    c.execute("SELECT avatar_seed FROM users WHERE id=%s", (row['reported_by'],))
+    if not officers.meets(g.current_user, c.fetchone() or {}):
+        db.close(); return jsonify({"error": "Outbreak not found"}), 404
     resolved_at = "NOW()" if status in ('contained', 'resolved') else "NULL"
     c.execute(f"UPDATE outbreaks SET status=%s, resolved_at={resolved_at} WHERE id=%s", (status, outbreak_id))
     db.commit()
@@ -4900,14 +5280,15 @@ def vet_farm_registry():
     province = g.current_user.get('province')
     db = get_db()
     c = db.cursor()
-    c.execute("""
+    w, wa = officers.world(g.current_user)
+    c.execute(f"""
         SELECT u.id, u.full_name, u.org_name, u.province, u.verification_status,
                COUNT(a.id) AS animal_count
         FROM users u LEFT JOIN animals a ON a.owner_id = u.id
-        WHERE u.role = 'Farmer' AND u.province = %s
+        WHERE u.role = 'Farmer' AND u.province = %s AND {w}
         GROUP BY u.id
         ORDER BY u.full_name
-    """, (province,))
+    """, (province, *wa))
     rows = c.fetchall()
     db.close()
     return jsonify(rows)
@@ -4920,18 +5301,19 @@ def vet_reporting_health():
     province = g.current_user.get('province')
     db = get_db()
     c = db.cursor()
-    c.execute("SELECT COUNT(*) AS total FROM users WHERE role='Farmer' AND province=%s", (province,))
+    w, wa = officers.world(g.current_user)
+    c.execute(f"SELECT COUNT(*) AS total FROM users u WHERE u.role='Farmer' AND u.province=%s AND {w}", (province, *wa))
     total_farmers = c.fetchone()['total']
     rows = []
     for i in range(6, -1, -1):
-        c.execute("""
+        c.execute(f"""
             SELECT COUNT(DISTINCT a.owner_id) AS reporting
             FROM health_events he
             JOIN animals a ON he.animal_id = a.id
             JOIN users u ON a.owner_id = u.id
-            WHERE u.role = 'Farmer' AND u.province = %s
+            WHERE u.role = 'Farmer' AND u.province = %s AND {w}
               AND DATE(he.event_date) = DATE(DATE_SUB(NOW(), INTERVAL %s DAY))
-        """, (province, i))
+        """, (province, *wa, i))
         reporting = c.fetchone()['reporting']
         pct = round((reporting / total_farmers) * 100) if total_farmers else 0
         rows.append({
@@ -5730,8 +6112,9 @@ def get_cases():
     elif requester['role'] != 'Police':
         db.close()
         return jsonify({"error": "Not authorized to view cases"}), 403
-    c.execute(sql, params)
-    cases = c.fetchall()
+    w, wa = officers.world(requester)
+    c.execute(f"{sql} AND {w}", params + wa)
+    cases = officers.hide_names(c.fetchall(), 'farmer_id', 'farmer_name', 'farmer_phone')
     db.close()
     return jsonify(cases)
 
@@ -6356,7 +6739,7 @@ def _listing_restore_blocker(c, listing):
         animal = c.fetchone()
         if not animal or animal['owner_id'] != listing['user_id']:
             return "The seller no longer owns this animal, so the listing can't be restored."
-        block = animal_trade_block(c, listing['animal_id'])
+        block = animal_trade_block(c, listing['animal_id'], listing_id=listing['id'])
         if block:
             return block
         c.execute("""SELECT id, status FROM marketplace_listings
@@ -6855,6 +7238,10 @@ import theft as _theft_routes
 _theft_routes.register(app, get_db, require_auth, require_role, create_notification)
 import dvs as _dvs_routes
 _dvs_routes.register(app, get_db, require_auth, require_role, create_notification)
+import zrp as _zrp_routes
+_zrp_routes.register(app, get_db, require_auth, require_role, create_notification)
+import herd as _herd_routes
+_herd_routes.register(app, get_db, require_auth, require_role, require_verified, _close_cases, SPECIES_STOCK_IMAGES)
 import listing_photos as _listing_photos
 _listing_photos.register(app, get_db, require_auth, save_photo, create_notification, jsonify, request, g)
 _listing_photos.start_scheduler(get_db, create_notification)

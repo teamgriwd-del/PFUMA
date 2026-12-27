@@ -653,7 +653,7 @@ def permit_checks(c, p):
     else:
         add('Breeding animals', 'ok', 'None in this request' if not breeding else 'No rule in force')
     import theft
-    stolen = theft.open_report(c, p['animal_id'])
+    stolen = theft.stolen(c, p['animal_id'])
     add('Stolen report', 'stop' if stolen else 'ok', 'Reported stolen' if stolen else 'None')
     if rule_on(c, 'inspection_needed', demo):
         if rv.get('inspection') == 'fail':
