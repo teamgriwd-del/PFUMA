@@ -1,12 +1,14 @@
 """A vet's block on selling an animal, tested through real sales, transfers and
 vaccination records. Needs a throwaway seeded copy; skipped unless PFUMA_DB_NAME ends in _test."""
 import datetime
+import io
 import os
 import sys
 import threading
 import time
 import unittest
 import uuid
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 READY = os.environ.get('PFUMA_DB_NAME', '').endswith('_test')
@@ -136,6 +138,7 @@ class TradeLock(unittest.TestCase):
         self.shot(a); self.certify(case)
         self.call(self.buyer, 'POST', '/transfers/claim', code); self.assertEqual(self.owner(a), self.buyer['id'])
         self.call(self.buyer, 'POST', '/transfers/claim', code, 404)
+        self.c.execute("DELETE FROM animal_transfers WHERE animal_id=%s", (a,))      # later tests change who this buyer is
 
     def test_open_cases_follow_the_animal_and_old_codes_die(self):
         a, case = self.animal()
@@ -269,6 +272,31 @@ class TradeLock(unittest.TestCase):
             self.assertIn('review date', self.accept(l, b, 409)['error']); self.not_sold(a, l, b)
             self.assertIn('offers are closed', self.call(self.buyer, 'POST', f'/listings/{l}/bid', {'amount': 460}, 409)['error'])
         self.act(case, 'conditional_clearance', notes='Looked again', until=day(3)); self.accept(l, b)
+
+    def test_a_refused_listing_leaves_nothing_behind(self):
+        a, case = self.animal(); self.lock(case); self.act(case, 'conditional_clearance', notes='x')
+        new = {'animal_id': a, 'category': 'livestock', 'product_name': 'Cow', 'price': 500, 'leader_clearance': 'attested', 'leader_type': 'Sabuku'}
+        nothing = lambda: self.assertEqual((self.q("SELECT id FROM marketplace_listings WHERE animal_id=%s", a), self.q("SELECT id FROM sale_clearances WHERE animal_id=%s", a),
+                                            self.case(case)['conditional_listing_id']), ((), (), None))
+        self.assertIn('Name of the Sabuku', self.call(self.me, 'POST', '/listings', new, 400)['error']); nothing()
+        new['leader_name'] = 'Demo Leader'
+        self.call(self.me, 'POST', '/listings', {**new, 'transport_mode': 'plane'}, 400); nothing()
+        self.call(self.me, 'POST', '/listings', {**new, 'product_name': ''}, 400); nothing()
+        r = pfuma.app.test_client().post('/listings', data={**new, 'photo': (io.BytesIO(b'not a photo'), 'cow.exe')}, headers={'Authorization': f'Bearer {pfuma.issue_token(self.me)}'})
+        self.assertEqual(r.status_code, 400, r.get_json()); nothing()
+        i = self.call(self.me, 'POST', '/listings', new)['id']
+        self.assertEqual((self.case(case)['conditional_listing_id'], self.listing(i)), (i, 'pending_clearance'))
+        self.assertEqual(len(self.q("SELECT id FROM sale_clearances WHERE listing_id=%s AND status='pending'", i)), 1)
+        self.call(self.me, 'POST', '/listings', new, 409)
+
+    def test_the_longest_permission_can_be_set(self):
+        a, case = self.animal(); self.lock(case); day = lambda n: (herd.today() + datetime.timedelta(n)).isoformat()
+        self.act(case, 'conditional_clearance', notes='x', until=day(400))           # no limit until DVS agrees one
+        with mock.patch.dict(os.environ, PFUMA_SALE_PERMISSION_DAYS='7'):            # today is day one
+            self.assertIn("can't be later", self.act(case, 'conditional_clearance', 400, notes='x', until=day(7))['error'])
+            self.act(case, 'conditional_clearance', notes='x', until=day(6))
+            row = next(x for x in self.call(self.vet, 'GET', '/compliance/cases') if x['id'] == case) if len(self.call(self.vet, 'GET', '/compliance/cases')) < 300 else None
+            if row: self.assertEqual(row['permission_latest'], day(6))
 
     def test_a_vet_can_take_the_permission_back(self):
         a, case = self.animal(); l, b = self.on_sale(a); self.lock(case)

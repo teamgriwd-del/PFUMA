@@ -2563,6 +2563,14 @@ def _case_row_sql():
     """
 
 
+def latest_permission_day():
+    """The last review date a vet may give for a one-sale permission, or None for no limit.
+    PFUMA_SALE_PERMISSION_DAYS sets it, counting today as day one. It stays unset until DVS agrees a number."""
+    import herd as _herd
+    days = os.environ.get('PFUMA_SALE_PERMISSION_DAYS', '').strip()
+    return _herd.today() + datetime.timedelta(int(days) - 1) if days.isdigit() and int(days) else None
+
+
 def lock_animal(db, c, animal_id):
     """Locks one animal until commit and returns its current row, or None.
 
@@ -2657,9 +2665,8 @@ def list_compliance_cases():
             if posting and posting['level'] != 'national':
                 area, params = _dvs.farm_area(db.cursor(), posting)
                 where = f" WHERE {area}"
-            if role == 'Police':
-                w, wa = officers.world(g.current_user)
-                where += f" AND {w}"; params += wa
+            w, wa = officers.world(g.current_user)
+            where += f" AND {w}"; params = [*params, *wa]
         else:
             return jsonify({"error": "Not authorized to view compliance cases"}), 403
 
@@ -2680,12 +2687,13 @@ def list_compliance_cases():
             LIMIT 300
         """, params)
         cases = c.fetchall()
-        may = {}
+        may, latest = {}, latest_permission_day()
         for case in cases:
             if role == 'Veterinarian':
                 if case['owner_id'] not in may:
                     may[case['owner_id']] = _vet_scope(c, g.current_user, case['owner_id'])
                 case['can_act'], case['can_unlock'] = may[case['owner_id']]
+                case['permission_latest'] = latest and latest.isoformat()
             c.execute("""SELECT ca.*, u.full_name AS actor_name
                            FROM compliance_actions ca
                            LEFT JOIN users u ON ca.actor_id = u.id
@@ -2934,6 +2942,9 @@ def act_on_compliance_case(case_id):
                 return jsonify({"error": "Choose the date this permission must be reviewed"}), 400
             if until < _herd.today():
                 return jsonify({"error": "The review date has already passed"}), 400
+            latest = latest_permission_day()
+            if latest and until > latest:
+                return jsonify({"error": f"The review date can't be later than {latest.strftime('%d %b %Y')}. Look at the animal again to give a new permission."}), 400
             c.execute("SELECT id FROM marketplace_listings WHERE animal_id=%s AND status IN ('available','pending_clearance') ORDER BY id DESC LIMIT 1", (case['animal_id'],))
             live = c.fetchone()
             c.execute("""UPDATE compliance_cases SET conditional_clearance=TRUE, conditional_until=%s, conditional_listing_id=%s, vet_id=%s
@@ -3617,8 +3628,9 @@ def list_animal_transfers():
     params = []
     if status:
         sql += " AND at.status = %s"; params.append(status)
-    w, wa = officers.world(g.current_user, 'seller')
-    sql += f" AND {w} ORDER BY at.created_at DESC LIMIT 200"; params += wa
+    # Both sides must be people this officer may meet. An unclaimed code has no buyer yet.
+    (w, wa), (b, ba) = officers.world(g.current_user, 'seller'), officers.world(g.current_user, 'buyer')
+    sql += f" AND {w} AND (at.claimed_by IS NULL OR {b}) ORDER BY at.created_at DESC LIMIT 200"; params += wa + ba
     c.execute(sql, params)
     rows = officers.hide_names(c.fetchall(), 'seller_id', 'seller_name', 'seller_phone', 'buyer_id', 'buyer_name', 'buyer_phone', 'transfer_code')
     db.close()
@@ -3642,83 +3654,83 @@ def add_listing():
     if category == 'livestock' and not animal_id:
         return jsonify({"error": "A livestock listing must be linked to one of your registered animals"}), 400
 
-    if animal_id:
-        db = get_db(); c = db.cursor()
-        c.execute("SELECT owner_id FROM animals WHERE id=%s", (animal_id,))
-        animal = c.fetchone()
-        # An animal under a vaccination trade lockout does not reach the
-        # market. This is the whole penalty — there is no fine — and it is
-        # scoped to the one animal, so the seller's other stock, feed and
-        # produce listings are untouched.
-        block = animal_trade_block(c, animal_id, listing_id=0) if animal else None
-        # An animal that's already sold, or already has a listing awaiting
-        # clearance / live on the marketplace, must not be listed again —
-        # otherwise a sold animal could be re-posted and traded a second time.
-        c.execute("""SELECT status FROM marketplace_listings
-                      WHERE animal_id=%s AND status IN ('pending_clearance','available','sold')
-                      ORDER BY created_at DESC LIMIT 1""", (animal_id,))
-        existing = c.fetchone()
-        db.close()
-        if not animal or animal['owner_id'] != g.current_user['id']:
-            return jsonify({"error": "You can only list your own animals"}), 403
-        if block:
-            return jsonify({"error": block, "trade_locked": True}), 409
-        if existing and existing['status'] == 'sold':
-            return jsonify({"error": "This animal has already been sold and cannot be listed again."}), 409
-        if existing:
-            return jsonify({"error": "This animal already has an active marketplace listing."}), 409
+    if not (d.get('product_name') or '').strip() or not d.get('price'):
+        return jsonify({"error": "A listing needs a name and a price"}), 400
 
     # Livestock listings tied to a specific animal must clear police review
     # (ownership/brand papers checked) before they're visible on the marketplace.
     needs_clearance = category == 'livestock' and animal_id
     status = 'pending_clearance' if needs_clearance else 'available'
-
-    db = get_db()
-    c = db.cursor()
-    c.execute("""
-        INSERT INTO marketplace_listings
-            (user_id, animal_id, product_name, category, price, unit, quantity, location, description, status)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-    """, (
-        g.current_user['id'], animal_id, d['product_name'],
-        category, d['price'], d.get('unit', 'head'),
-        d.get('quantity', 1), d.get('location', ''), d.get('description', ''), status
-    ))
-    listing_id = c.lastrowid
-    clearance_id = None
-    if animal_id:      # a vet's permission to sell belongs to the first listing made with it
-        c.execute("""UPDATE compliance_cases SET conditional_listing_id=%s
-                      WHERE animal_id=%s AND conditional_clearance AND conditional_listing_id IS NULL""", (listing_id, animal_id))
-
-    if photo and photo.filename:
-        try:
-            rel_path = save_photo(photo, 'listings', listing_id)
-            c.execute("UPDATE marketplace_listings SET photo_url=%s WHERE id=%s", (f"/uploads/{rel_path}", listing_id))
-        except ValueError as e:
-            db.commit(); db.close()
-            return jsonify({"error": str(e)}), 400
-
     if needs_clearance:
         try:
-            att = _leader_attestation(d)
-            form392 = _form392_fields(d)
+            papers = _leader_attestation(d) + _form392_fields(d)
         except ValueError as e:
-            db.commit(); db.close()
             return jsonify({"error": str(e)}), 400
-        c.execute("""
-            INSERT INTO sale_clearances
-                (animal_id, listing_id, seller_id, status,
-                 leader_clearance, leader_type, leader_name, leader_village,
-                 leader_cleared_on, leader_reference, leader_na_reason,
-                 livestock_register_no, dip_tank_name, buyer_name, buyer_national_id,
-                 buyer_address, buyer_destination, transport_mode, transport_reference,
-                 animal_description_note)
-            VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        """, (animal_id, listing_id, g.current_user['id']) + att + form392)
-        clearance_id = c.lastrowid
 
-    db.commit()
-    db.close()
+    # The listing, its police clearance and the vet's permission are saved
+    # together or not at all, so a refused form can be corrected and sent again.
+    db = get_db()
+    c = db.cursor()
+    clearance_id = None
+    try:
+        if animal_id:
+            animal = lock_animal(db, c, animal_id)
+            if not animal or animal['owner_id'] != g.current_user['id']:
+                return jsonify({"error": "You can only list your own animals"}), 403
+            # An animal under a vaccination trade lockout does not reach the
+            # market. This is the whole penalty — there is no fine — and it is
+            # scoped to the one animal, so the seller's other stock, feed and
+            # produce listings are untouched.
+            block = animal_trade_block(c, animal_id, listing_id=0)
+            if block:
+                return jsonify({"error": block, "trade_locked": True}), 409
+            # An animal that's already sold, or already has a listing awaiting
+            # clearance / live on the marketplace, must not be listed again —
+            # otherwise a sold animal could be re-posted and traded a second time.
+            c.execute("""SELECT status FROM marketplace_listings
+                          WHERE animal_id=%s AND status IN ('pending_clearance','available','sold')
+                          ORDER BY created_at DESC LIMIT 1""", (animal_id,))
+            existing = c.fetchone()
+            if existing and existing['status'] == 'sold':
+                return jsonify({"error": "This animal has already been sold and cannot be listed again."}), 409
+            if existing:
+                return jsonify({"error": "This animal already has an active marketplace listing."}), 409
+
+        c.execute("""
+            INSERT INTO marketplace_listings
+                (user_id, animal_id, product_name, category, price, unit, quantity, location, description, status)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        """, (
+            g.current_user['id'], animal_id, d['product_name'],
+            category, d['price'], d.get('unit', 'head'),
+            d.get('quantity', 1), d.get('location', ''), d.get('description', ''), status
+        ))
+        listing_id = c.lastrowid
+        if animal_id:      # a vet's permission to sell belongs to the first listing made with it
+            c.execute("""UPDATE compliance_cases SET conditional_listing_id=%s
+                          WHERE animal_id=%s AND conditional_clearance AND conditional_listing_id IS NULL""", (listing_id, animal_id))
+        if needs_clearance:
+            c.execute("""
+                INSERT INTO sale_clearances
+                    (animal_id, listing_id, seller_id, status,
+                     leader_clearance, leader_type, leader_name, leader_village,
+                     leader_cleared_on, leader_reference, leader_na_reason,
+                     livestock_register_no, dip_tank_name, buyer_name, buyer_national_id,
+                     buyer_address, buyer_destination, transport_mode, transport_reference,
+                     animal_description_note)
+                VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (animal_id, listing_id, g.current_user['id']) + papers)
+            clearance_id = c.lastrowid
+        if photo and photo.filename:
+            try:
+                rel_path = save_photo(photo, 'listings', listing_id)
+            except ValueError as e:
+                return jsonify({"error": str(e)}), 400
+            c.execute("UPDATE marketplace_listings SET photo_url=%s WHERE id=%s", (f"/uploads/{rel_path}", listing_id))
+        db.commit()
+    finally:
+        db.rollback()      # does nothing after the commit
+        db.close()
     return jsonify({
         "id": listing_id,
         "status": status,

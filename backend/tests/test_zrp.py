@@ -5,6 +5,7 @@ seed_zrp_demo.py). Skipped unless PFUMA_DB_NAME ends in _test."""
 import datetime
 import json
 import os
+import random
 import sys
 import threading
 import unittest
@@ -239,6 +240,38 @@ class Zrp(unittest.TestCase):
         self.assertEqual(result(*every, movement_permit_number=None, buyer_destination=None), ('partial', 'review'))
         self.assertEqual(self.good()['result'], 'agrees')
 
+    def test_papers_must_name_the_same_district(self):
+        sale = self.all("SELECT id, buyer_destination FROM sale_clearances WHERE clearance_register_no=%s ORDER BY id", demo.CLEARANCE)
+        permit = self.one("SELECT to_district, from_district FROM movement_permits WHERE permit_number=%s", demo.PERMIT)
+        def result(to, line, start='Chiredzi'):      # one of the five animals goes to `line`, the rest to `to`
+            self.c.execute("UPDATE movement_permits SET to_district=%s, from_district=%s WHERE permit_number=%s", (to, start, demo.PERMIT))
+            for x in sale: self.c.execute("UPDATE sale_clearances SET buyer_destination=%s WHERE id=%s", (line if x is sale[2] else to, x['id']))
+            r = self.good(); return r['result'], next(x['detail'] for x in r['data']['lines'] if 'together' in x['label'])
+        try:
+            for to, line in (('Masvingo', 'Gutu, Masvingo Province'), ('Masvingo', 'Gutu, Masvingo'), ('Gutu', 'Masvingo'), ('Harare North', 'Harare South'), ('Harare', 'Harare North'),
+                             ('Gokwe North', 'Gokwe South'), ('Masvingo', 'Masvingo Province'), ('Masvingo Province', 'Masvingo Province'), ('Mutoko', 'Mashonaland East'),
+                             ('Masvingo', 'Rest Farm'), ('Masvingo', 'Gutu or Zaka')):
+                self.assertEqual(result(to, line)[0], 'partial', (to, line))
+            for to, line in (('Masvingo', 'MASVINGO district'), ('Gutu', 'Gutu, Masvingo Province'), ('Gutu', 'Sale pens, Gutu Rural'), ('Harare North', 'Harare (North)'),
+                             ('Mount Darwin', 'Mt. Darwin, Mashonaland Central'), ('Gokwe South', 'Gokwe South, Midlands')):
+                self.assertEqual(result(to, line), ('agrees', 'Same person, same start and same destination'), (to, line))
+            r = result('Masvingo', 'Masvingo', 'Zaka'); self.assertEqual(r[0], 'partial'); self.assertIn("starts in a different district", r[1])
+            r = result('Masvingo', 'Masvingo', 'Home'); self.assertEqual(r[0], 'agrees'); self.assertIn("couldn't be compared", r[1])
+        finally:
+            self.c.execute("UPDATE movement_permits SET to_district=%s, from_district=%s WHERE permit_number=%s", (*permit.values(), demo.PERMIT))
+            for x in sale: self.c.execute("UPDATE sale_clearances SET buyer_destination=%s WHERE id=%s", (x['buyer_destination'], x['id']))
+
+    def test_a_shared_surname_is_not_enough_to_pick_an_account(self):
+        f = self.u['farmer']; last = f['full_name'].split()[-1]
+        to = lambda i: self.one("SELECT farmer_id FROM zrp_cases WHERE id=%s", i)['farmer_id']
+        rep = lambda name, expect=201, **kw: self.report('', expect=expect, reporter=name, reporter_phone=f['phone'], **kw)
+        said = rep(f'Tendekai {last}', 409)['error']
+        self.assertIn(f['full_name'], said); self.assertIn('Is that who is reporting?', said)
+        self.assertIsNone(to(rep(f'Tendekai {last}', link_account=False)['id']))
+        self.assertEqual(to(rep(f'Tendekai {last}', link_account=True)['id']), f['id'])
+        rep('Someone Else', 409, link_account=True)                          # no word in common can't be confirmed
+        self.assertEqual(to(rep(f['full_name'].upper())['id']), f['id'])
+
     def test_the_order_tags_are_read_in_changes_nothing(self):
         tags = self.good_tags(); a = self.one("SELECT id FROM animals WHERE tag_id=%s", tags[0])['id']
         self.c.execute("INSERT INTO animal_eids (animal_id, code, ended_on) VALUES (%s,'DEMO-OLD-2',CURDATE())", (a,))
@@ -354,30 +387,40 @@ class Zrp(unittest.TestCase):
                     x = self.raw(who, 'GET', r.rule + q); yield r.rule, x.status_code, x.get_data(as_text=True)
 
     def test_no_page_mixes_demo_officers_with_real_people(self):
-        f = self.u['other_farmer']; a, _ = self.on_sale()
+        f = self.u['other_farmer']; a, _ = self.on_sale(); mark = 'Zz' + ''.join(random.choices('bcdfghjklm', k=9))
         pick = lambda n: self.all("SELECT id FROM animals WHERE owner_id=%s ORDER BY id LIMIT %s", f['id'], n)
         real = [x['id'] for x in pick(4)]
         self.tok['dvs_national'] = pfuma.issue_token(self.one("SELECT * FROM users WHERE phone='0782219901'"))
-        self.c.execute("UPDATE users SET avatar_seed=NULL, full_name='Zzuniq Person', phone='0779990001', org_name='Zzuniq Farm' WHERE id=%s", (f['id'],))
+        self.c.execute("UPDATE users SET avatar_seed=NULL, full_name=%s, phone='0779990001', org_name=%s WHERE id=%s", (f'{mark} Person', f'{mark} Farm', f['id']))
         made = []
         def add(table, **v):
             self.c.execute(f"INSERT INTO {table} ({', '.join(v)}) VALUES ({', '.join(['%s'] * len(v))})", tuple(v.values())); made.append((table, self.c.lastrowid))
-        add('marketplace_listings', user_id=f['id'], animal_id=real[0], product_name='Zzuniq cow', category='livestock', price=1, unit='head', quantity=1, status='available')
-        add('outbreaks', disease_name='Anthrax', district='Chiredzi', province='Masvingo', details='Zzuniq herd', reported_by=f['id'])
-        add('movement_permits', animal_id=real[1], owner_id=f['id'], from_district='Zzuniq', to_district='Gutu', status='pending')
-        add('sale_clearances', animal_id=real[2], seller_id=f['id'], status='pending', notes='Zzuniq')
-        add('health_events', animal_id=real[3], event_type='Zzuniq check', event_date='2026-12-01')
-        add('vet_cases', farmer_id=f['id'], subject='Zzuniq cough')
+        add('marketplace_listings', user_id=f['id'], animal_id=real[0], product_name=f'{mark} cow', category='livestock', price=1, unit='head', quantity=1, status='available')
+        add('outbreaks', disease_name='Anthrax', district='Chiredzi', province='Masvingo', details=f'{mark} herd', reported_by=f['id'])
+        add('movement_permits', animal_id=real[1], owner_id=f['id'], from_district=mark, to_district='Gutu', status='pending')
+        add('sale_clearances', animal_id=real[2], seller_id=f['id'], status='pending', notes=mark)
+        add('health_events', animal_id=real[3], event_type=f'{mark} check', event_date='2026-12-01')
+        add('vet_cases', farmer_id=f['id'], subject=f'{mark} cough')
         add('cooperatives', name='Group A', province='Masvingo', district='Chiredzi', created_by=f['id'])
-        add('cooperative_vet_requests', cooperative_id=made[-1][1], requested_by=f['id'], reason='Zzuniq request')
+        add('cooperative_vet_requests', cooperative_id=made[-1][1], requested_by=f['id'], reason=f'{mark} request')
+        request = made[-1][1]
+        # one transfer each way between the demo farmer and this person, and one code nobody used yet
+        me, codes = self.u['farmer']['id'], [uuid.uuid4().hex[:10].upper() for _ in range(3)]
+        for code, seller, buyer in zip(codes, (me, f['id'], me), (f['id'], me, None)):
+            add('animal_transfers', animal_id=real[0], from_owner_id=seller, transfer_code=code, status='claimed' if buyer else 'pending', claimed_by=buyer, expires_at='2030-01-01')
         try:
-            self.call('vet', 'PATCH', f'/vet-requests/{made[-1][1]}/claim', {}, 404)
+            self.call('vet', 'PATCH', f'/vet-requests/{request}/claim', {}, 404)
+            for w in ('plain', 'team', 'lead', 'district', 'province', 'national'):
+                ids = {x['id'] for x in self.call(w, 'GET', '/transfers')}
+                self.assertEqual([i in ids for t, i in made if t == 'animal_transfers'], [False, False, True], w)
             for w in ('plain', 'team', 'lead', 'district', 'province', 'national', 'vet', 'dvs_national'):
                 for page, code, text in self.every_page(w):
-                    self.assertLess(code, 500, f'{w} {page}'); self.assertFalse('Zzuniq' in text or '0779990001' in text, f'{w} {page}')
+                    self.assertLess(code, 500, f'{w} {page}'); self.assertFalse(mark in text or '0779990001' in text, f'{w} {page}')
             # and the other way: a real officer never meets the demo farmers
             demo_names = [x['full_name'] for x in self.all("SELECT full_name FROM users WHERE role='Farmer' AND district='Chiredzi' AND avatar_seed=%s", dvs.DEMO_MARKER)]
             self.c.execute("UPDATE users SET avatar_seed=NULL WHERE id=%s", (self.u['plain']['id'],))
+            ids = {x['id'] for x in self.call('plain', 'GET', '/transfers')}
+            self.assertFalse([i for t, i in made if t == 'animal_transfers' and i in ids])
             for page, code, text in self.every_page('plain'):
                 self.assertEqual([n for n in demo_names if n in text], [], page)
         finally:
@@ -386,7 +429,7 @@ class Zrp(unittest.TestCase):
             self.c.execute("UPDATE users SET avatar_seed=%s WHERE id=%s", (dvs.DEMO_MARKER, self.u['plain']['id']))
 
     def test_a_name_typed_anywhere_stays_below_province(self):
-        n = 'Zzuniq'; self.secured()
+        n = 'Zz' + ''.join(random.choices('bcdfghjklm', k=9)); self.secured()
         i = self.report('', reporter=n, place=n, details=n, animals=[{'species': 'Cattle', 'tag': '', 'description': n}])['id']
         self.do('note', {'note': n}, i=i); self.do('review', {'note': n}, i=i); self.do('draft', {'message': n}, i=i)
         self.call('lead', 'POST', '/zrp/queries', {'unit_id': self.one("SELECT id FROM zrp_units WHERE name='Sisal' AND is_demo")['id'], 'case_id': i, 'subject': n, 'message': n}, 201)
@@ -397,6 +440,8 @@ class Zrp(unittest.TestCase):
         mine = [x['id'] for x in self.all("SELECT id FROM theft_reports WHERE details=%s", demo.NOTE)]      # the seeder finds its rows by this text
         self.addCleanup(lambda: [self.tidy("UPDATE theft_reports SET details=%s WHERE id=%s", demo.NOTE, x) for x in mine])
         self.c.execute("UPDATE theft_reports SET last_seen_place=%s, details=%s", (n, n))
+        for x in self.all("SELECT id, buyer_destination, leader_village, notes FROM sale_clearances WHERE status='pending'"):
+            self.addCleanup(self.tidy, "UPDATE sale_clearances SET buyer_destination=%s, leader_village=%s, notes=%s WHERE id=%s", x['buyer_destination'], x['leader_village'], x['notes'], x['id'])
         self.c.execute("UPDATE sale_clearances SET buyer_destination=%s, leader_village=%s, notes=%s WHERE status='pending'", (n, n, n))
         pages = [f'/zrp/cases/{i}', f'/zrp/checks/{chk}', f'/zrp/checks/{old}', '/zrp/cases?show=held', '/zrp/checks?show=differs', '/zrp/cases?show=period&months=1']
         self.assertIn(n, self.raw('lead', 'GET', pages[0]).get_data(as_text=True)); self.assertIn(n, self.raw('lead', 'GET', pages[2]).get_data(as_text=True))

@@ -220,6 +220,31 @@ def _case_of(c, a, lock):
     return {**a, 'rrb_no': k['rrb_no'], 'stage': k['stage'], 'station': home, 'held': a['secured'] > a['returned'], 'held_at': names.get(a['secured_station_id'], home)}
 
 
+def district_finder(c):
+    """Returns find(text): the one district a written place names, or None when it names none or several.
+    'Gutu, Masvingo Province' is Gutu. 'Masvingo Province' alone is no district. 'Harare North' isn't 'Harare South'."""
+    plain = lambda x: ' '.join('mount' if w == 'mt' else w for w in re.findall(r'[a-z]+', (x or '').lower()))
+    c.execute("""SELECT DISTINCT d.name, p.name AS province FROM dvs_units d JOIN dvs_units p ON p.id=d.parent_id WHERE d.kind='district'""")
+    known = {plain(r['name']): plain(r['province']) for r in c.fetchall()}
+    for city in ('harare', 'chitungwiza', 'epworth', 'bulawayo'):
+        known.setdefault(city, 'bulawayo' if city == 'bulawayo' else 'harare')
+    provinces = set(known.values())
+    whole = lambda name: re.compile(rf'\b{name}\b')
+
+    def find(text):
+        left, hits = plain(text), []
+        for p in sorted(provinces, key=len, reverse=True):      # a province's name is only a district when it stands alone
+            left = whole(f"{p} (?:metropolitan )?province" if p in known else f"{p}(?: province)?").sub(' ', left)
+        for name in sorted(known, key=len, reverse=True):
+            left, n = whole(name).subn(' ', left)
+            if n:
+                hits.append(name)
+        if len(hits) > 1:      # 'Gutu, Masvingo'
+            hits = [h for h in hits if not any(known[o] == h for o in hits if o != h)]
+        return (hits[0], *sorted(set(left.split()) & {'north', 'south', 'east', 'west', 'central'})) if len(hits) == 1 else None
+    return find
+
+
 def on_case(c, animal_id, lock=''):
     """The open station case this animal is on, or None. With `lock` it reads what is saved right now."""
     c.execute(f"SELECT * FROM zrp_case_animals a WHERE a.animal_id=%s AND NOT a.withdrawn AND NOT a.farmer_has AND a.returned<a.head ORDER BY a.id {lock}", (animal_id,))
@@ -501,7 +526,8 @@ def register(app, get_db, require_auth, require_role, create_notification):
         if len(owners) > 1:
             raise Stop('These animals were reported by different farmers. Make one case each.')
         farmer_id = owners.pop() if owners else None
-        if phone and not farmer and kind != 'found' and d.get('link_account') is not False:
+        link = d.get('link_account')      # None: not asked yet. True: the officer says it is this person. False: don't use the account.
+        if phone and not farmer and kind != 'found' and link is not False:
             own, args = own_farmers(me)
             c.execute(f"SELECT u.id, u.full_name FROM users u WHERE u.role='Farmer' AND u.phone=%s AND {own}", (phone.replace(' ', ''), *args))
             acct = c.fetchone()
@@ -513,8 +539,11 @@ def register(app, get_db, require_auth, require_role, create_notification):
                 if of - {acct['id']}:
                     raise Stop('This phone number belongs to a different PFUMA farmer from the one who has these animals. Check the number.', 409)
                 name_words = lambda x: set(re.findall(r'[^\W\d_]{2,}', (x or '').lower()))
-                if not name_words(acct['full_name']) & name_words(d.get('reporter')):
+                shared = name_words(acct['full_name']) & name_words(d.get('reporter'))
+                if not shared:
                     raise Stop('This phone number belongs to a PFUMA account in another name. Check the number.', 409)
+                if len(shared) < 2 and link is not True:      # relatives share a surname, and often a phone
+                    raise Stop(f"This phone number belongs to {acct['full_name']} on PFUMA. Is that who is reporting?", 409)
                 farmer_id = acct['id']
         when = day(d.get('happened_on'), 'Date it happened', False)
         if when and when > today():
@@ -814,19 +843,30 @@ def register(app, get_db, require_auth, require_role, create_notification):
                 wrong.append('they are for different people'); names = f"Clearance: {rows[0]['seller']}. Permit: {permit['owner']}"
             elif on_paper and permit['animal_id'] not in on_paper:
                 ask.append('the permit was asked for with an animal that is not on the clearance')
-            words = lambda x: set(re.findall(r'[a-z]+', (x or '').lower())) - {'district', 'province', 'farm', 'town', 'urban', 'rural'}
-            to = words(permit['to_district'])
-            blank = sum(1 for x in lots if not words(x['buyer_destination']))
-            other = sorted({x['buyer_destination'].strip() for x in lots if words(x['buyer_destination']) and to and not words(x['buyer_destination']) & to})
+            find = district_finder(c)
+            to, goals = find(permit['to_district']), [((x['buyer_destination'] or '').strip(), find(x['buyer_destination'])) for x in lots]
+            blank = sum(1 for g, _ in goals if not g)
+            other = sorted({g for g, d in goals if d and to and d != to})
+            vague = sorted({g for g, d in goals if g and not d})
             if other:
                 ask.append('the clearance and the permit name different destinations')
                 names = '. '.join(x for x in (names, f"Clearance: {', '.join(other)}. Permit: {permit['to_district']}") if x)
-            if blank or not to:
-                ask.append(f"no destination is written for {blank} of {len(lots)} animals on the clearance" if blank else 'the permit has no destination')
+            if blank:
+                ask.append(f"no destination is written for {blank} of {len(lots)} animals on the clearance")
+            if vague:
+                ask.append("the clearance's destination doesn't name one district")
+                names = '. '.join(x for x in (names, f"Clearance: {', '.join(vague)}") if x)
+            if not to:
+                ask.append("the permit's destination doesn't name one district")
+                names = '. '.join(x for x in (names, f"Permit: {permit['to_district']}") if x)
+            start, home = find(permit['from_district']), find(rows[0]['district'])
+            if start and home and start != home:
+                ask.append("the permit starts in a different district from the seller's farm")
+                names = '. '.join(x for x in (names, f"Permit from {permit['from_district']}. Farm in {rows[0]['district']}") if x)
             if wrong or ask:
                 line('Do the papers belong together', 'bad' if wrong else 'review', ('; '.join(wrong + ask)).capitalize(), names)
             else:
-                line('Do the papers belong together', 'ok', 'Same person and same journey')
+                line('Do the papers belong together', 'ok', 'Same person, same start and same destination' if start and home else "Same person and same destination. The starting district couldn't be compared")
         if paper is not None:
             differs = [f'{w} {n}' for w, n in record.items() if n != paper]
             line('Number written on the paper', 'bad' if differs or paper != counted else 'ok',

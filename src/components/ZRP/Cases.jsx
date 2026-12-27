@@ -26,8 +26,9 @@ function NewReport({ token, lists, reports: offered, onClose, onSaved }) {
   const reports = offered && offered.filter(r => !skip.includes(r.id));
   const [f, setF] = useState({ kind: 'theft', rrb_no: '', cr_no: '', reporter: '', reporter_phone: '', place: '', happened_on: '', details: '' });
   const [rows, setRows] = useState([{ species: 'Cattle', head: 1, tag: '', description: '' }]);
-  const [key] = useState(newKey), a = useAction(), [unlink, setUnlink] = useState(false);
-  const set = k => e => setF({ ...f, [k]: e.target.value });
+  const [key] = useState(newKey), a = useAction(), [link, setLink] = useState(null);      // is the PFUMA account with this phone number the person reporting?
+  const set = k => e => { setF({ ...f, [k]: e.target.value }); if (k === 'reporter' || k === 'reporter_phone') setLink(null); };
+  const asks = /Is that who is reporting/.test(a.error);
   const put = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   return (
     <Sheet wide title={reports ? 'Take this report into your station' : 'New livestock report'} onClose={onClose}>
@@ -54,8 +55,9 @@ function NewReport({ token, lists, reports: offered, onClose, onSaved }) {
         <Button size="sm" variant="secondary" icon={Plus} onClick={() => setRows([...rows, { species: 'Cattle', head: 1, tag: '', description: '' }])}>Add a line</Button></fieldset>}
       <Field label="Details"><textarea rows={2} className={input} value={f.details} onChange={set('details')} /></Field>
       {a.note}
-      {(unlink || /phone number/.test(a.error)) && <label className="flex items-start gap-3 text-sm text-gray-900"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#7A3F0B]" checked={unlink} onChange={e => setUnlink(e.target.checked)} />The number is right, but don&apos;t send PFUMA messages to that account</label>}
-      <Button className="w-full" disabled={a.busy || reports?.length === 0} onClick={() => a.run(async () => { const d = await call(token, '/zrp/cases', { method: 'POST', body: { ...f, client_key: key, ...(unlink ? { link_account: false } : {}), ...(reports ? { report_ids: reports.map(r => r.id) } : { animals: rows }) } }); onSaved(d.id); })}>Save report</Button>
+      {(asks || link === true) && <label className="flex items-start gap-3 text-sm text-gray-900"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#7A3F0B]" checked={link === true} onChange={e => setLink(e.target.checked || null)} />Yes, send PFUMA messages to them</label>}
+      {(link === false || /phone number/.test(a.error)) && <label className="flex items-start gap-3 text-sm text-gray-900"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#7A3F0B]" checked={link === false} onChange={e => setLink(e.target.checked ? false : null)} />The number is right, but don&apos;t send PFUMA messages to that account</label>}
+      <Button className="w-full" disabled={a.busy || reports?.length === 0} onClick={() => a.run(async () => { const d = await call(token, '/zrp/cases', { method: 'POST', body: { ...f, client_key: key, ...(link === null ? {} : { link_account: link }), ...(reports ? { report_ids: reports.map(r => r.id) } : { animals: rows }) } }); onSaved(d.id); })}>Save report</Button>
     </Sheet>
   );
 }
