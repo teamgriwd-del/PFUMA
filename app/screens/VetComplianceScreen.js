@@ -157,7 +157,7 @@ function VetCase({ c, currentUser, onChanged }) {
             ) : null}
             {c.stage === 'penalty' && !waiting && c.can_unlock ? (
               <>
-                <TextInput style={[styles.notesInput, { width: '100%' }]} placeholder="Review date for permission to sell, e.g. 2027-01-31" value={until} onChangeText={setUntil} placeholderTextColor="#bbb" autoCapitalize="none" />
+                <TextInput style={[styles.notesInput, { width: '100%' }]} placeholder={`Review date for permission to sell${c.permission_latest ? `, ${c.permission_latest} at the latest` : ', year-month-day'}`} value={until} onChangeText={setUntil} placeholderTextColor="#bbb" autoCapitalize="none" />
                 <TouchableOpacity style={styles.actionBtnOutline} onPress={() => act('conditional_clearance', { until: until.trim() })} disabled={busy || !until.trim()} activeOpacity={0.8}>
                   <Text style={styles.actionBtnOutlineText}>{c.conditional_clearance ? 'Confirm for a new date or listing' : 'Allow one sale, vaccinated at the sale'}</Text>
                 </TouchableOpacity>

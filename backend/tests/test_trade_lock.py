@@ -71,7 +71,7 @@ class TradeLock(unittest.TestCase):
 
     def act(self, case, action, expect=200, user=None, **kw):
         if action == 'conditional_clearance':
-            kw.setdefault('until', (herd.today() + datetime.timedelta(7)).isoformat())
+            kw.setdefault('until', (herd.today() + datetime.timedelta(6)).isoformat())      # inside the seven-day limit if it is on
         return self.call(user or self.vet, 'PATCH', f'/compliance/cases/{case}', {'action': action, **kw}, expect)
 
     def certify(self, case, expect=200):
@@ -291,7 +291,8 @@ class TradeLock(unittest.TestCase):
 
     def test_the_longest_permission_can_be_set(self):
         a, case = self.animal(); self.lock(case); day = lambda n: (herd.today() + datetime.timedelta(n)).isoformat()
-        self.act(case, 'conditional_clearance', notes='x', until=day(400))           # no limit until DVS agrees one
+        with mock.patch.dict(os.environ, PFUMA_SALE_PERMISSION_DAYS=''):             # no limit while it is off
+            self.act(case, 'conditional_clearance', notes='x', until=day(400))
         with mock.patch.dict(os.environ, PFUMA_SALE_PERMISSION_DAYS='7'):            # today is day one
             self.assertIn("can't be later", self.act(case, 'conditional_clearance', 400, notes='x', until=day(7))['error'])
             self.act(case, 'conditional_clearance', notes='x', until=day(6))

@@ -26,9 +26,8 @@ function NewReport({ token, lists, reports: offered, onClose, onSaved }) {
   const reports = offered && offered.filter(r => !skip.includes(r.id));
   const [f, setF] = useState({ kind: 'theft', rrb_no: '', cr_no: '', reporter: '', reporter_phone: '', place: '', happened_on: '', details: '' });
   const [rows, setRows] = useState([{ species: 'Cattle', head: 1, tag: '', description: '' }]);
-  const [key] = useState(newKey), a = useAction(), [link, setLink] = useState(null);      // is the PFUMA account with this phone number the person reporting?
-  const set = k => e => { setF({ ...f, [k]: e.target.value }); if (k === 'reporter' || k === 'reporter_phone') setLink(null); };
-  const asks = /Is that who is reporting/.test(a.error);
+  const [key] = useState(newKey), a = useAction(), [link, setLink] = useState(null), [ask, setAsk] = useState(null);      // ask: the server's question about whose phone number this is. link: that question's code for yes, false for no
+  const set = k => e => { setF({ ...f, [k]: e.target.value }); if (['reporter', 'reporter_phone', 'kind'].includes(k)) { setLink(null); setAsk(null); a.setError(''); } };
   const put = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   return (
     <Sheet wide title={reports ? 'Take this report into your station' : 'New livestock report'} onClose={onClose}>
@@ -55,9 +54,9 @@ function NewReport({ token, lists, reports: offered, onClose, onSaved }) {
         <Button size="sm" variant="secondary" icon={Plus} onClick={() => setRows([...rows, { species: 'Cattle', head: 1, tag: '', description: '' }])}>Add a line</Button></fieldset>}
       <Field label="Details"><textarea rows={2} className={input} value={f.details} onChange={set('details')} /></Field>
       {a.note}
-      {(asks || link === true) && <label className="flex items-start gap-3 text-sm text-gray-900"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#7A3F0B]" checked={link === true} onChange={e => setLink(e.target.checked || null)} />Yes, send PFUMA messages to them</label>}
-      {(link === false || /phone number/.test(a.error)) && <label className="flex items-start gap-3 text-sm text-gray-900"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#7A3F0B]" checked={link === false} onChange={e => setLink(e.target.checked ? false : null)} />The number is right, but don&apos;t send PFUMA messages to that account</label>}
-      <Button className="w-full" disabled={a.busy || reports?.length === 0} onClick={() => a.run(async () => { const d = await call(token, '/zrp/cases', { method: 'POST', body: { ...f, client_key: key, ...(link === null ? {} : { link_account: link }), ...(reports ? { report_ids: reports.map(r => r.id) } : { animals: rows }) } }); onSaved(d.id); })}>Save report</Button>
+      {ask && <label className="flex items-start gap-3 text-sm text-gray-900"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#7A3F0B]" checked={link === ask} onChange={e => setLink(e.target.checked ? ask : null)} />Yes, they gave the same name. Send PFUMA messages to them</label>}
+      {(ask || link === false || /phone number/.test(a.error)) && <label className="flex items-start gap-3 text-sm text-gray-900"><input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#7A3F0B]" checked={link === false} onChange={e => setLink(e.target.checked ? false : null)} />The number is right, but don&apos;t send PFUMA messages to that account</label>}
+      <Button className="w-full" disabled={a.busy || reports?.length === 0} onClick={() => a.run(async () => { const d = await call(token, '/zrp/cases', { method: 'POST', body: { ...f, client_key: key, ...(link === null ? {} : { link_account: link }), ...(reports ? { report_ids: reports.map(r => r.id) } : { animals: rows }) } }).catch(e => { if (e.data?.confirm) { setAsk(e.data.confirm); setLink(null); } throw e; }); onSaved(d.id); })}>Save report</Button>
     </Sheet>
   );
 }

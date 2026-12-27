@@ -17,8 +17,10 @@ are our proposal and ZRP has not confirmed them (DOCUMENTATION/stakeholder-resea
 """
 import datetime
 import functools
+import hashlib
 import json
 import re
+import unicodedata
 
 from flask import g, jsonify, request
 
@@ -220,28 +222,48 @@ def _case_of(c, a, lock):
     return {**a, 'rrb_no': k['rrb_no'], 'stage': k['stage'], 'station': home, 'held': a['secured'] > a['returned'], 'held_at': names.get(a['secured_station_id'], home)}
 
 
+def name_words(x):
+    """The words of a person's name, in any order: 'MOYO Tendai' and 'Tendai Moyo' are the same."""
+    return sorted(re.findall(r'\w+', unicodedata.normalize('NFKC', x or '').casefold()))
+
+
+def shared_names(a, b):
+    return {w for w in set(name_words(a)) & set(name_words(b)) if len(w) > 1 and w not in ('mr', 'mrs', 'ms', 'miss', 'dr')}
+
+
+SIDES = 'north|south|east|west|central'
+UNSURE = {'or', 'and', 'either', 'via', 'then', 'not', 'from', 'near', 'province', 'provinces', 'district', 'districts', *SIDES.split('|')}
+
+
 def district_finder(c):
-    """Returns find(text): the one district a written place names, or None when it names none or several.
-    'Gutu, Masvingo Province' is Gutu. 'Masvingo Province' alone is no district. 'Harare North' isn't 'Harare South'."""
+    """Returns find(text): the one district a written place names, or None when a person has to read it.
+    'Gutu, Masvingo Province' is Gutu. None for 'Masvingo Province' (no district), 'Gutu or Masvingo District'
+    (two), 'Gutu, Masvingo' (Masvingo is a district too) and 'Gutu, Midlands' (Gutu isn't in Midlands)."""
     plain = lambda x: ' '.join('mount' if w == 'mt' else w for w in re.findall(r'[a-z]+', (x or '').lower()))
     c.execute("""SELECT DISTINCT d.name, p.name AS province FROM dvs_units d JOIN dvs_units p ON p.id=d.parent_id WHERE d.kind='district'""")
     known = {plain(r['name']): plain(r['province']) for r in c.fetchall()}
     for city in ('harare', 'chitungwiza', 'epworth', 'bulawayo'):
         known.setdefault(city, 'bulawayo' if city == 'bulawayo' else 'harare')
-    provinces = set(known.values())
-    whole = lambda name: re.compile(rf'\b{name}\b')
+    longest = lambda names: sorted(names, key=len, reverse=True)
+    # a province that shares its name with a district only counts as the province when it says so
+    provinces = [(p, re.compile(rf"\b{p}{' (?:metropolitan )?province' if p in known else '(?: province)?'}\b")) for p in longest(set(known.values()))]
+    districts = [(d, re.compile(rf'\b{d}\b(?: ({SIDES})\b)?(?: (?:rural|urban)\b)?(?: district\b)?')) for d in longest(known)]
 
     def find(text):
-        left, hits = plain(text), []
-        for p in sorted(provinces, key=len, reverse=True):      # a province's name is only a district when it stands alone
-            left = whole(f"{p} (?:metropolitan )?province" if p in known else f"{p}(?: province)?").sub(' ', left)
-        for name in sorted(known, key=len, reverse=True):
-            left, n = whole(name).subn(' ', left)
+        if re.search(r'[/&+?;]', text or ''):
+            return None
+        left, within, hits = plain(text), set(), set()
+        for p, there in provinces:
+            left, n = there.subn(' | ', left)
             if n:
-                hits.append(name)
-        if len(hits) > 1:      # 'Gutu, Masvingo'
-            hits = [h for h in hits if not any(known[o] == h for o in hits if o != h)]
-        return (hits[0], *sorted(set(left.split()) & {'north', 'south', 'east', 'west', 'central'})) if len(hits) == 1 else None
+                within.add(p)
+        for d, there in districts:
+            hits |= {(d, *filter(None, [m[1]])) for m in there.finditer(left)}
+            left = there.sub(' | ', left)
+        if len(hits) != 1 or UNSURE & set(left.split()):      # a word that changes the meaning was left over
+            return None
+        hit = hits.pop()
+        return hit if within <= {known[hit[0]]} else None
     return find
 
 
@@ -329,7 +351,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
                     return jsonify(clean(body)), code
                 except Stop as e:
                     db.rollback()
-                    return jsonify({'error': e.message}), e.code
+                    return jsonify({'error': e.message, **e.extra}), e.code
                 finally:
                     db.close()
             return wrapper
@@ -526,10 +548,11 @@ def register(app, get_db, require_auth, require_role, create_notification):
         if len(owners) > 1:
             raise Stop('These animals were reported by different farmers. Make one case each.')
         farmer_id = owners.pop() if owners else None
-        link = d.get('link_account')      # None: not asked yet. True: the officer says it is this person. False: don't use the account.
+        link = d.get('link_account')      # None: not asked yet. False: don't use the account. Otherwise the code from the question the officer said yes to.
         if phone and not farmer and kind != 'found' and link is not False:
             own, args = own_farmers(me)
-            c.execute(f"SELECT u.id, u.full_name FROM users u WHERE u.role='Farmer' AND u.phone=%s AND {own}", (phone.replace(' ', ''), *args))
+            number = phone.replace(' ', '')
+            c.execute(f"SELECT u.id, u.full_name FROM users u WHERE u.role='Farmer' AND u.phone=%s AND {own}", (number, *args))
             acct = c.fetchone()
             if acct and acct['id'] != farmer_id:
                 of = {farmer_id} - {None}
@@ -538,12 +561,16 @@ def register(app, get_db, require_auth, require_role, create_notification):
                     of |= {r['owner_id'] for r in c.fetchall()}
                 if of - {acct['id']}:
                     raise Stop('This phone number belongs to a different PFUMA farmer from the one who has these animals. Check the number.', 409)
-                name_words = lambda x: set(re.findall(r'[^\W\d_]{2,}', (x or '').lower()))
-                shared = name_words(acct['full_name']) & name_words(d.get('reporter'))
+                theirs, given = name_words(acct['full_name']), name_words(text(d.get('reporter'), size=120))
+                shared = shared_names(acct['full_name'], d.get('reporter'))
                 if not shared:
                     raise Stop('This phone number belongs to a PFUMA account in another name. Check the number.', 409)
-                if len(shared) < 2 and link is not True:      # relatives share a surname, and often a phone
-                    raise Stop(f"This phone number belongs to {acct['full_name']} on PFUMA. Is that who is reporting?", 409)
+                if theirs != given or len(given) < 2:      # relatives share names, and often a phone
+                    # The yes only counts for this report, this account and this reporter.
+                    asked = hashlib.sha256(json.dumps([k, acct['id'], acct['full_name'], number, given]).encode()).hexdigest()[:32]
+                    if link != asked:
+                        hint = re.sub(r'\w+', lambda m: m[0] if set(name_words(m[0])) & shared else m[0][0] + '•••', acct['full_name'])
+                        raise Stop(f"This phone number is on PFUMA under {hint}. Ask the person for the full name on their account. Is it the same person?", 409, confirm=asked)
                 farmer_id = acct['id']
         when = day(d.get('happened_on'), 'Date it happened', False)
         if when and when > today():
@@ -860,13 +887,16 @@ def register(app, get_db, require_auth, require_role, create_notification):
                 ask.append("the permit's destination doesn't name one district")
                 names = '. '.join(x for x in (names, f"Permit: {permit['to_district']}") if x)
             start, home = find(permit['from_district']), find(rows[0]['district'])
-            if start and home and start != home:
+            if not (start and home):
+                ask.append("the starting district couldn't be compared with the seller's farm")
+                names = '. '.join(x for x in (names, f"Permit from {permit['from_district'] or 'nowhere written'}. Farm in {rows[0]['district'] or 'no district written'}") if x)
+            elif start != home:
                 ask.append("the permit starts in a different district from the seller's farm")
                 names = '. '.join(x for x in (names, f"Permit from {permit['from_district']}. Farm in {rows[0]['district']}") if x)
             if wrong or ask:
                 line('Do the papers belong together', 'bad' if wrong else 'review', ('; '.join(wrong + ask)).capitalize(), names)
             else:
-                line('Do the papers belong together', 'ok', 'Same person, same start and same destination' if start and home else "Same person and same destination. The starting district couldn't be compared")
+                line('Do the papers belong together', 'ok', 'Same person, same start and same destination')
         if paper is not None:
             differs = [f'{w} {n}' for w, n in record.items() if n != paper]
             line('Number written on the paper', 'bad' if differs or paper != counted else 'ok',

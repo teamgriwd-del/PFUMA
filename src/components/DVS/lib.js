@@ -24,7 +24,7 @@ export async function call(token, path, { method = 'GET', body, form } = {}) {
     throw Object.assign(new Error('No signal. Nothing was sent.'), { offline: true });
   }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(d.error || 'Something went wrong. Try again.'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(d.error || 'Something went wrong. Try again.'), { status: r.status, data: d });
   return d;
 }
 

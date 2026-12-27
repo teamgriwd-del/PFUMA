@@ -250,13 +250,16 @@ class Zrp(unittest.TestCase):
         try:
             for to, line in (('Masvingo', 'Gutu, Masvingo Province'), ('Masvingo', 'Gutu, Masvingo'), ('Gutu', 'Masvingo'), ('Harare North', 'Harare South'), ('Harare', 'Harare North'),
                              ('Gokwe North', 'Gokwe South'), ('Masvingo', 'Masvingo Province'), ('Masvingo Province', 'Masvingo Province'), ('Mutoko', 'Mashonaland East'),
-                             ('Masvingo', 'Rest Farm'), ('Masvingo', 'Gutu or Zaka')):
+                             ('Masvingo', 'Rest Farm'), ('Masvingo', 'Gutu or Zaka'), ('Gutu', 'Gutu or Masvingo District'), ('Gutu', 'Gutu, Midlands Province'),
+                             ('Gutu', 'Gutu, Midlands'), ('Gutu', 'Gutu, Masvingo'), ('Gutu', 'Gutu/Rest Farm'), ('Gutu', 'Gutu or Rest Farm'), ('Gutu', 'Gutu, Midland Province'),
+                             ('Gutu, Mash East', 'Gutu, Mash East'), ('Gutu', 'Gutu District, Rest District'), ('Gutu', 'not Gutu')):
                 self.assertEqual(result(to, line)[0], 'partial', (to, line))
-            for to, line in (('Masvingo', 'MASVINGO district'), ('Gutu', 'Gutu, Masvingo Province'), ('Gutu', 'Sale pens, Gutu Rural'), ('Harare North', 'Harare (North)'),
+            for to, line in (('Masvingo', 'MASVINGO district'), ('Gutu', 'Gutu, Masvingo Province'), ('Gutu', 'Gutu District, Masvingo Province'), ('Masvingo', 'Masvingo District, Masvingo Province'), ('Gutu', 'Sale pens, Gutu Rural'), ('Harare North', 'Harare (North)'),
                              ('Mount Darwin', 'Mt. Darwin, Mashonaland Central'), ('Gokwe South', 'Gokwe South, Midlands')):
                 self.assertEqual(result(to, line), ('agrees', 'Same person, same start and same destination'), (to, line))
             r = result('Masvingo', 'Masvingo', 'Zaka'); self.assertEqual(r[0], 'partial'); self.assertIn("starts in a different district", r[1])
-            r = result('Masvingo', 'Masvingo', 'Home'); self.assertEqual(r[0], 'agrees'); self.assertIn("couldn't be compared", r[1])
+            for start in ('Home', 'Gokwe', 'Chiredzi or Zaka', 'Chiredzi, Midlands', ''):
+                r = result('Masvingo', 'Masvingo', start); self.assertEqual(r[0], 'partial', start); self.assertIn("couldn't be compared", r[1])
         finally:
             self.c.execute("UPDATE movement_permits SET to_district=%s, from_district=%s WHERE permit_number=%s", (*permit.values(), demo.PERMIT))
             for x in sale: self.c.execute("UPDATE sale_clearances SET buyer_destination=%s WHERE id=%s", (x['buyer_destination'], x['id']))
@@ -265,12 +268,31 @@ class Zrp(unittest.TestCase):
         f = self.u['farmer']; last = f['full_name'].split()[-1]
         to = lambda i: self.one("SELECT farmer_id FROM zrp_cases WHERE id=%s", i)['farmer_id']
         rep = lambda name, expect=201, **kw: self.report('', expect=expect, reporter=name, reporter_phone=f['phone'], **kw)
-        said = rep(f'Tendekai {last}', 409)['error']
-        self.assertIn(f['full_name'], said); self.assertIn('Is that who is reporting?', said)
+        one = k(); asked = rep(f'Tendekai {last}', 409, client_key=one); yes = asked['confirm']
+        self.assertNotIn(f['full_name'], asked['error']); self.assertIn(last, asked['error']); self.assertIn('Is it the same person?', asked['error'])
         self.assertIsNone(to(rep(f'Tendekai {last}', link_account=False)['id']))
-        self.assertEqual(to(rep(f'Tendekai {last}', link_account=True)['id']), f['id'])
-        rep('Someone Else', 409, link_account=True)                          # no word in common can't be confirmed
+        rep(f'Tendekai {last}', 409, link_account=True)                      # a yes to no question
+        rep(f'Tendekai {last}', 409, link_account=yes)                       # another report's yes
+        self.assertNotEqual(rep(f'Rudo {last}', 409, client_key=one, link_account=yes)['confirm'], yes)      # another reporter's yes
+        self.assertEqual(to(rep(f'Tendekai {last}', client_key=one, link_account=yes)['id']), f['id'])
+        self.assertNotIn('confirm', rep('Someone Else', 409, link_account=yes))                          # no word in common can't be confirmed
         self.assertEqual(to(rep(f['full_name'].upper())['id']), f['id'])
+        self.assertEqual(to(rep(' '.join(reversed(f['full_name'].split())))['id']), f['id'])
+
+    def test_two_shared_names_still_ask_and_tell_nobody(self):
+        f = self.u['farmer']; mark = self.one("SELECT COALESCE(MAX(id),0) n FROM notifications")['n']
+        told = lambda: [x['user_id'] for x in self.all("SELECT user_id FROM notifications WHERE id>%s AND title LIKE '%%has your report'", mark)]
+        rep = lambda name, expect=201, **kw: self.report('', expect=expect, reporter=name, reporter_phone=f['phone'], **kw)
+        try:
+            self.c.execute("UPDATE users SET full_name='Rudo Nyasha Moyo' WHERE id=%s", (f['id'],))
+            for name in ('Tendai Nyasha Moyo', 'Nyasha Moyo', 'Rudo Nyasha Moyo Ncube', 'R Nyasha Moyo'):
+                said = rep(name, 409)['error']; self.assertIn('R••• Nyasha Moyo', said) if name[:2] != 'Ru' else self.assertIn('Rudo', said)
+            i = rep('Tendai Nyasha Moyo', link_account=False)['id']
+            self.assertIsNone(self.one("SELECT farmer_id FROM zrp_cases WHERE id=%s", i)['farmer_id']); self.assertEqual(told(), [])
+            rep('Rudo Nyasha Moyo'); self.assertEqual(told(), [f['id']])
+            self.c.execute("UPDATE users SET full_name='Moyo' WHERE id=%s", (f['id'],)); rep('Moyo', 409)      # one name is never enough
+        finally:
+            self.c.execute("UPDATE users SET full_name=%s WHERE id=%s", (f['full_name'], f['id']))
 
     def test_the_order_tags_are_read_in_changes_nothing(self):
         tags = self.good_tags(); a = self.one("SELECT id FROM animals WHERE tag_id=%s", tags[0])['id']

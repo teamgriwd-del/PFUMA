@@ -240,9 +240,9 @@ def ensure_schema(c):
 
 class Stop(Exception):
     """Ends the request with a message for the user."""
-    def __init__(self, message, code=400):
+    def __init__(self, message, code=400, **extra):
         super().__init__(message)
-        self.message, self.code = message, code
+        self.message, self.code, self.extra = message, code, extra
 
 
 # ── small helpers ────────────────────────────────────────────────
