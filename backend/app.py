@@ -1128,8 +1128,9 @@ def get_verifications():
         (w, wa), (a, aa) = officers.world(requester), officers.area(c)
         c.execute(f"SELECT u.* FROM users u WHERE u.verification_status=%s AND u.role NOT IN ('Veterinarian','Admin','Police','Institution') AND {w} AND {a} ORDER BY u.created_at ASC", (status, *wa, *aa))
     elif requester['role'] == 'Veterinarian' and requester['verification_status'] == 'verified':
-        c.execute("SELECT * FROM users WHERE verification_status=%s AND role='Veterinarian' AND id != %s ORDER BY created_at ASC",
-                   (status, requester['id']))
+        w, wa = officers.world(requester)
+        c.execute(f"SELECT u.* FROM users u WHERE u.verification_status=%s AND u.role='Veterinarian' AND u.id != %s AND {w} ORDER BY u.created_at ASC",
+                  (status, requester['id'], *wa))
     else:
         db.close()
         return jsonify({"error": "Only Police (or a verified Veterinarian reviewing peers) can view this queue"}), 403
@@ -2326,8 +2327,9 @@ def _vet_scope(c, user, owner_id):
     c.execute("SELECT 1 FROM dvs_postings WHERE user_id=%s LIMIT 1", (user['id'],))
     if c.fetchone():   # a DVS officer whose posting has ended keeps no powers from it
         return False, False
-    c.execute("SELECT province FROM users WHERE id=%s", (owner_id,))
-    mine = bool(user.get('province')) and (c.fetchone() or {}).get('province') == user['province']
+    c.execute("SELECT province, avatar_seed FROM users WHERE id=%s", (owner_id,))
+    owner = c.fetchone() or {}
+    mine = bool(user.get('province')) and owner.get('province') == user['province'] and officers.meets(user, owner)
     return mine, mine
 
 
@@ -5171,12 +5173,12 @@ def verify_outbreak(outbreak_id):
         db.close(); return jsonify({"error": "Outbreak report not found"}), 404
     if outbreak['verified_status'] != 'pending':
         db.close(); return jsonify({"error": f"This report has already been {outbreak['verified_status']}"}), 409
-    # A demo DVS officer may only decide demo reports, and only demo farmers hear about them.
+    # A demo officer only decides demo reports and a real one real reports. Only demo farmers hear about a demo report.
     import dvs as _dvs
     reported_in_demo = _dvs.is_demo_user(c, outbreak['reported_by'])
     demo = officers.is_demo(g.current_user) or reported_in_demo
-    if officers.is_demo(g.current_user) and not reported_in_demo:
-        db.close(); return jsonify({"error": "A demo account can't decide a real report"}), 403
+    if g.current_user['role'] != 'Admin' and officers.is_demo(g.current_user) != reported_in_demo:
+        db.close(); return jsonify({"error": "Demo accounts decide demo reports, and real accounts real ones"}), 403
 
     new_status = 'verified' if action == 'verify' else 'rejected'
     c.execute(

@@ -182,10 +182,11 @@ SCHEMA = [
     )""",
     """CREATE TABLE IF NOT EXISTS dvs_rules (
       id INT AUTO_INCREMENT PRIMARY KEY,
-      code VARCHAR(30) NOT NULL UNIQUE, title VARCHAR(160) NOT NULL, detail VARCHAR(500), source VARCHAR(300),
+      code VARCHAR(30) NOT NULL, title VARCHAR(160) NOT NULL, detail VARCHAR(500), source VARCHAR(300),
       active BOOLEAN NOT NULL DEFAULT FALSE,
       starts_on DATE NULL, ends_on DATE NULL,
-      is_demo BOOLEAN NOT NULL DEFAULT FALSE
+      is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+      UNIQUE KEY uq_dvs_rule (code, is_demo)               -- one demo copy and one real copy
     )""",
     """CREATE TABLE IF NOT EXISTS dvs_permit_reviews (
       permit_id INT PRIMARY KEY,
@@ -236,6 +237,16 @@ SCHEMA = [
 def ensure_schema(c):
     for ddl in SCHEMA:
         c.execute(ddl)
+    # Before 2026-12-28 a rule code could exist only once, so a demo rule kept the real one out.
+    old = "SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='dvs_rules' AND index_name='code'"
+    c.execute(old)
+    if c.fetchone():
+        try:
+            c.execute("ALTER TABLE dvs_rules DROP INDEX code, ADD UNIQUE KEY uq_dvs_rule (code, is_demo)")
+        except Exception:      # another worker may have just done it
+            c.execute(old)
+            if c.fetchone():
+                raise
 
 
 class Stop(Exception):
@@ -350,17 +361,24 @@ def marks(items):
 
 
 # ── posting and scope ────────────────────────────────────────────
-def broken_posting(c, p):
-    """True when a posting's office has no unbroken line up to the country, or mixes demo and real offices.
-    Nothing can be scoped safely then, so the officer is told instead of shown another area's records."""
-    line, up = ('ahmc', 'district', 'province', 'national'), p['unit_id']
+def broken_line(c, p, units, line):
+    """True when a posting's office is missing, has no unbroken line up to the country, or when the
+    account, the posting and the offices aren't all demo or all real. Nothing can be scoped safely
+    then, so the officer is told instead of shown another area's records."""
+    if p['kind'] not in line or is_demo_user(c, p['user_id']) != bool(p['is_demo']):
+        return True
+    up = p['unit_id']
     for kind in line[line.index(p['kind']):]:
-        c.execute("SELECT kind, parent_id, is_demo FROM dvs_units WHERE id=%s", (up,))
+        c.execute(f"SELECT kind, parent_id, is_demo FROM {units} WHERE id=%s", (up,))
         u = c.fetchone()
         if not u or u['kind'] != kind or bool(u['is_demo']) != bool(p['is_demo']):
             return True
         up = u['parent_id']
-    return False
+    return up is not None      # nothing sits above the country
+
+
+def broken_posting(c, p):
+    return broken_line(c, p, 'dvs_units', ('ahmc', 'district', 'province', 'national'))
 
 
 NOT_LINKED = "Your posting isn't linked to its district and province yet. Ask the PFUMA administrator to finish setting it up."
@@ -370,7 +388,7 @@ def posting_of(c, user):
     """This user's current DVS posting with its place in the hierarchy, or None."""
     if not user or user.get('role') != 'Veterinarian' or user.get('verification_status') != 'verified':
         return None
-    c.execute("""SELECT p.*, u.kind, u.name AS unit_name, u.parent_id FROM dvs_postings p JOIN dvs_units u ON u.id=p.unit_id
+    c.execute("""SELECT p.*, u.kind, u.name AS unit_name, u.parent_id FROM dvs_postings p LEFT JOIN dvs_units u ON u.id=p.unit_id
                   WHERE p.user_id=%s AND p.revoked_at IS NULL AND p.starts_on<=%s AND (p.ends_on IS NULL OR p.ends_on>=%s)
                   ORDER BY p.starts_on DESC, p.id DESC LIMIT 1""", (user['id'], today(), today()))
     p = c.fetchone()
@@ -446,13 +464,14 @@ def history(c, entity, entity_id):
 def staff_at(c, unit_ids, tank_id=None):
     """User ids currently posted to these units (and the field officers covering a tank)."""
     t, out = today(), set()
+    same = "JOIN users u ON u.id=p.user_id AND p.is_demo=(u.avatar_seed<=>%s)"      # a demo account in a real post hears nothing
     live = "p.revoked_at IS NULL AND p.starts_on<=%s AND (p.ends_on IS NULL OR p.ends_on>=%s)"
     if unit_ids:
-        c.execute(f"SELECT p.user_id FROM dvs_postings p WHERE p.unit_id IN ({marks(unit_ids)}) AND {live}", (*unit_ids, t, t))
+        c.execute(f"SELECT p.user_id FROM dvs_postings p {same} WHERE p.unit_id IN ({marks(unit_ids)}) AND {live}", (DEMO_MARKER, *unit_ids, t, t))
         out |= {r['user_id'] for r in c.fetchall()}
     if tank_id:
-        c.execute(f"""SELECT p.user_id FROM dvs_postings p JOIN dvs_coverage v ON v.posting_id=p.id
-                       WHERE v.tank_id=%s AND {live}""", (tank_id, t, t))
+        c.execute(f"""SELECT p.user_id FROM dvs_postings p JOIN dvs_coverage v ON v.posting_id=p.id {same}
+                       WHERE v.tank_id=%s AND {live}""", (DEMO_MARKER, tank_id, t, t))
         out |= {r['user_id'] for r in c.fetchall()}
     return out
 
@@ -612,9 +631,9 @@ def is_demo_user(c, user_id):
 
 
 def rule_on(c, code, demo):
-    """A demo rule never touches a real farmer's request."""
-    c.execute("""SELECT * FROM dvs_rules WHERE code=%s AND (NOT is_demo OR %s) AND active AND (starts_on IS NULL OR starts_on<=%s)
-                    AND (ends_on IS NULL OR ends_on>=%s) ORDER BY is_demo LIMIT 1""", (code, demo, today(), today()))
+    """Demo rules are for demo requests and real rules for real ones."""
+    c.execute("""SELECT * FROM dvs_rules WHERE code=%s AND is_demo=%s AND active AND (starts_on IS NULL OR starts_on<=%s)
+                    AND (ends_on IS NULL OR ends_on>=%s)""", (code, demo, today(), today()))
     return c.fetchone()
 
 

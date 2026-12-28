@@ -32,6 +32,7 @@ import pymysql
 import activity
 import ga5067
 import geofence as gf
+import officers
 
 PUBLIC_URL = os.environ.get('PFUMA_PUBLIC_URL', 'https://38-247-146-172.sslip.io:8443').rstrip('/')
 
@@ -633,7 +634,8 @@ def notify_shared_vets(c, create_notification, owner_id, title, message, animal_
     c.execute("""SELECT v.id FROM users v JOIN users f ON f.id=%s
                   WHERE v.role='Veterinarian' AND v.verification_status='verified'
                     AND COALESCE(v.jurisdiction_province, v.province) = f.province
-                  ORDER BY (v.officer_tier = 'national'), v.id LIMIT 25""", (owner_id,))
+                    AND (v.avatar_seed <=> %s) = (f.avatar_seed <=> %s)      -- demo vets hear about demo farms only
+                  ORDER BY (v.officer_tier = 'national'), v.id LIMIT 25""", (owner_id, officers.DEMO_MARKER, officers.DEMO_MARKER))
     for v in c.fetchall():
         create_notification(c, v['id'], 'collar_shared_alert', title[:150], message[:300], animal_id=animal_id)
 
@@ -1433,7 +1435,8 @@ def register(app, get_db, require_auth, require_role, require_admin, limiter, cr
         sql = """SELECT u.id, u.full_name, u.phone, u.org_name, u.district, u.province
                    FROM collar_alert_settings s JOIN users u ON u.id = s.owner_id
                   WHERE s.share_with_vets = 1 AND u.role = 'Farmer'"""
-        params = []
+        w, params = officers.world(me)
+        sql += f" AND {w}"
         if me.get('officer_tier') != 'national':
             region = me.get('jurisdiction_province') or me.get('province')
             if not region:

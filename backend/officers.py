@@ -1,6 +1,6 @@
 """Which records an officer's account may meet, applied to every page, old and new.
 
-1. Demo police and vets only meet demo records. Real police never meet demo records.
+1. Demo police and vets only meet demo records. Real police and vets never meet demo records.
 2. A provincial or national ZRP post oversees. It gets counts, places and references,
    not names, phone numbers or documents, and it doesn't take a station's decisions.
 3. An officer with a ZRP posting works the signup and clearance queues of their own area.
@@ -31,18 +31,16 @@ def is_demo(user):
 
 def world(user, alias='u'):
     """SQL condition on a users row: the people this account may meet."""
-    if user['role'] in ('Police', 'Veterinarian') and is_demo(user):
-        return f"{alias}.avatar_seed=%s", [DEMO_MARKER]
-    if user['role'] == 'Police':
+    if user['role'] in ('Police', 'Veterinarian'):
+        if is_demo(user):
+            return f"{alias}.avatar_seed=%s", [DEMO_MARKER]
         return f"({alias}.avatar_seed IS NULL OR {alias}.avatar_seed<>%s)", [DEMO_MARKER]
     return '1=1', []
 
 
 def meets(user, other):
     """The same rule for a users row that is already loaded."""
-    if user['role'] == 'Police':
-        return is_demo(user) == is_demo(other)
-    return not (user['role'] == 'Veterinarian' and is_demo(user) and not is_demo(other))
+    return user['role'] not in ('Police', 'Veterinarian') or is_demo(user) == is_demo(other)
 
 
 def posting(c):
@@ -82,8 +80,6 @@ def refuse(c):
     if me['role'] == 'Police':
         posting(c)
     if rule.startswith(('/zrp/', '/dvs/')):      # these pages apply their own posting
-        return None
-    if me['role'] == 'Veterinarian' and not is_demo(me):
         return None
     data = request.get_json(silent=True) if request.is_json else None
     if isinstance(data, dict) and data.get('animal_id') and 'animal_id' not in args:

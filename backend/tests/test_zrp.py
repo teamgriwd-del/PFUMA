@@ -252,13 +252,16 @@ class Zrp(unittest.TestCase):
                              ('Gokwe North', 'Gokwe South'), ('Masvingo', 'Masvingo Province'), ('Masvingo Province', 'Masvingo Province'), ('Mutoko', 'Mashonaland East'),
                              ('Masvingo', 'Rest Farm'), ('Masvingo', 'Gutu or Zaka'), ('Gutu', 'Gutu or Masvingo District'), ('Gutu', 'Gutu, Midlands Province'),
                              ('Gutu', 'Gutu, Midlands'), ('Gutu', 'Gutu, Masvingo'), ('Gutu', 'Gutu/Rest Farm'), ('Gutu', 'Gutu or Rest Farm'), ('Gutu', 'Gutu, Midland Province'),
-                             ('Gutu, Mash East', 'Gutu, Mash East'), ('Gutu', 'Gutu District, Rest District'), ('Gutu', 'not Gutu')):
+                             ('Mutare Rural District', 'Mutare Urban District'), ('Chiredzi Rural', 'Chiredzi Urban'), ('Mutare', 'Mutare City'), ('Mutare', 'Mutare Rural'),
+                             ('Harare', 'Harare Rural'), ('Makoni', 'Rusape'), ('Makoni', 'Rusape, Makoni'), ('Gutu', 'Gutu Urban'), ('Gutu', 'Gutu Town'), ('Mutare', 'Mutare, Urban'),
+                             ('Mutare Rural', 'Mutare Rural, Urban'), ('Mutare Rural', 'Mutare peri-urban'), ('Gutu, Mash East', 'Gutu, Mash East'), ('Gutu', 'Gutu District, Rest District'), ('Gutu', 'not Gutu')):
                 self.assertEqual(result(to, line)[0], 'partial', (to, line))
             for to, line in (('Masvingo', 'MASVINGO district'), ('Gutu', 'Gutu, Masvingo Province'), ('Gutu', 'Gutu District, Masvingo Province'), ('Masvingo', 'Masvingo District, Masvingo Province'), ('Gutu', 'Sale pens, Gutu Rural'), ('Harare North', 'Harare (North)'),
-                             ('Mount Darwin', 'Mt. Darwin, Mashonaland Central'), ('Gokwe South', 'Gokwe South, Midlands')):
+                             ('Mount Darwin', 'Mt. Darwin, Mashonaland Central'), ('Gokwe South', 'Gokwe South, Midlands'), ('Mutare Urban', 'Mutare City, Manicaland'),
+                             ('Mutare Rural', 'MUTARE (Rural) District'), ('Harare', 'Harare City'), ('Rusape', 'Rusape Town'), ('Shurugwi Urban', 'Shurugwi Town')):
                 self.assertEqual(result(to, line), ('agrees', 'Same person, same start and same destination'), (to, line))
             r = result('Masvingo', 'Masvingo', 'Zaka'); self.assertEqual(r[0], 'partial'); self.assertIn("starts in a different district", r[1])
-            for start in ('Home', 'Gokwe', 'Chiredzi or Zaka', 'Chiredzi, Midlands', ''):
+            for start in ('Chiredzi Urban', 'Chiredzi Rural', 'Home', 'Gokwe', 'Chiredzi or Zaka', 'Chiredzi, Midlands', ''):
                 r = result('Masvingo', 'Masvingo', start); self.assertEqual(r[0], 'partial', start); self.assertIn("couldn't be compared", r[1])
         finally:
             self.c.execute("UPDATE movement_permits SET to_district=%s, from_district=%s WHERE permit_number=%s", (*permit.values(), demo.PERMIT))
@@ -268,7 +271,7 @@ class Zrp(unittest.TestCase):
         import zrp
         def read():
             find = zrp.district_finder()
-            return [find(x) for x in ('Harare', 'Bulawayo Urban', 'Chitungwiza', 'Epworth', 'Gutu', 'Centenary', 'Wedza', 'UMP district', 'Harare, Bulawayo', 'Bulawayo, Midlands', 'Rusape')]
+            return [find(x) for x in ('Harare', 'Bulawayo Urban', 'Chitungwiza', 'Epworth', 'Gutu', 'Centenary', 'Wedza', 'UMP district', 'Harare, Bulawayo', 'Bulawayo, Midlands', 'Bulawayo Rural')]
         want = [('harare',), ('bulawayo',), ('chitungwiza',), ('epworth',), ('gutu',), ('muzarabani',), ('hwedza',), ('uzumba maramba pfungwe',), None, None, None]
         self.assertEqual(read(), want)
         self.c.execute("UPDATE dvs_units SET kind=CONCAT('x', kind)")      # as if the office list were empty
@@ -282,7 +285,15 @@ class Zrp(unittest.TestCase):
         try:
             for path in ('/zrp/me', '/zrp/overview', '/clearances'):
                 self.assertEqual(self.call('lead', 'GET', path, expect=409)['error'], dvs.NOT_LINKED)
-        finally: self.c.execute("UPDATE zrp_units SET parent_id=%s WHERE id=%s", (s['parent_id'], s['id']))
+            self.c.execute("UPDATE zrp_units SET parent_id=%s WHERE id=%s", (s['parent_id'], s['id']))
+            me = self.u['lead']['id']; bad = lambda: self.assertEqual(self.call('lead', 'GET', '/zrp/me', expect=409)['error'], dvs.NOT_LINKED)
+            self.c.execute("UPDATE zrp_postings SET unit_id=99999999 WHERE user_id=%s", (me,)); bad()
+            self.c.execute("UPDATE zrp_postings SET unit_id=%s WHERE user_id=%s", (s['id'], me))
+            self.c.execute("UPDATE users SET avatar_seed=NULL WHERE id=%s", (me,)); bad()      # a real officer in a demo post
+        finally:
+            self.c.execute("UPDATE zrp_units SET parent_id=%s WHERE id=%s", (s['parent_id'], s['id']))
+            self.c.execute("UPDATE zrp_postings SET unit_id=%s WHERE user_id=%s", (s['id'], self.u['lead']['id']))
+            self.c.execute("UPDATE users SET avatar_seed=%s WHERE id=%s", (dvs.DEMO_MARKER, self.u['lead']['id']))
 
     def test_a_shared_surname_is_not_enough_to_pick_an_account(self):
         f = self.u['farmer']; last = f['full_name'].split()[-1]
@@ -316,7 +327,7 @@ class Zrp(unittest.TestCase):
 
     def test_the_order_tags_are_read_in_changes_nothing(self):
         tags = self.good_tags(); a = self.one("SELECT id FROM animals WHERE tag_id=%s", tags[0])['id']
-        self.c.execute("INSERT INTO animal_eids (animal_id, code, ended_on) VALUES (%s,'DEMO-OLD-2',CURDATE())", (a,))
+        self.c.execute("INSERT INTO animal_eids (animal_id, code, fitted_on, ended_on) VALUES (%s,'DEMO-OLD-2','2026-01-01',CURDATE())", (a,))
         try:
             for order in (['DEMO-OLD-2', *tags], [*tags, 'DEMO-OLD-2'], [tags[0], 'DEMO-OLD-2', *tags[1:]]):
                 r = self.good(tags=order)
@@ -331,7 +342,7 @@ class Zrp(unittest.TestCase):
         self.do('unmatch', {'row_id': row, 'note': 'Brand is different'}, i=i)
         self.assertIn('different one', self.call('team', 'POST', f"/zrp/checks/{old['id']}/secure", {'codes': [a['tag_id']]}, 409)['error'])
         self.assertEqual(self.call('team', 'GET', f"/zrp/checks/{old['id']}")['data']['tags'][0]['state'], 'wanted', 'the check stays as it was')
-        self.c.execute("INSERT INTO animal_eids (animal_id, code, active_code) VALUES (%s,'DEMO-NEW-3','DEMO-NEW-3')", (a['id'],))
+        self.c.execute("INSERT INTO animal_eids (animal_id, code, fitted_on, active_code) VALUES (%s,'DEMO-NEW-3','2026-01-01','DEMO-NEW-3')", (a['id'],))
         try:
             for tags in ([a['tag_id']], ['DEMO-NEW-3', a['tag_id']], [a['tag_id'], 'DEMO-NEW-3']):
                 r = self.check(**{**only, 'tags': tags}); t = next(x for x in r['data']['tags'] if x['code'] == a['tag_id'])
@@ -439,7 +450,7 @@ class Zrp(unittest.TestCase):
             self.c.execute(f"INSERT INTO {table} ({', '.join(v)}) VALUES ({', '.join(['%s'] * len(v))})", tuple(v.values())); made.append((table, self.c.lastrowid))
         add('marketplace_listings', user_id=f['id'], animal_id=real[0], product_name=f'{mark} cow', category='livestock', price=1, unit='head', quantity=1, status='available')
         add('outbreaks', disease_name='Anthrax', district='Chiredzi', province='Masvingo', details=f'{mark} herd', reported_by=f['id'])
-        add('movement_permits', animal_id=real[1], owner_id=f['id'], from_district=mark, to_district='Gutu', status='pending')
+        add('movement_permits', animal_id=real[1], owner_id=f['id'], period_days=7, from_district=mark, to_district='Gutu', status='pending')
         add('sale_clearances', animal_id=real[2], seller_id=f['id'], status='pending', notes=mark)
         add('health_events', animal_id=real[3], event_type=f'{mark} check', event_date='2026-12-01')
         add('vet_cases', farmer_id=f['id'], subject=f'{mark} cough')
@@ -534,8 +545,8 @@ class Zrp(unittest.TestCase):
         r = self.good(tags=tags[:1]); self.assertEqual((r['result'], r['data']['cover']), ('partial', {'counted': 5, 'known': 1, 'unchecked': 4}))
         self.assertEqual(self.good(tags=[])['result'], 'partial')
         a = self.one("SELECT id FROM animals WHERE tag_id=%s", tags[0])['id']
-        self.c.execute("INSERT INTO animal_eids (animal_id, code, ended_on) VALUES (%s,'DEMO-OLD-1',CURDATE())", (a,))
-        self.c.execute("INSERT INTO animal_eids (animal_id, code, active_code) VALUES (%s,'DEMO-NEW-1','DEMO-NEW-1')", (a,))
+        self.c.execute("INSERT INTO animal_eids (animal_id, code, fitted_on, ended_on) VALUES (%s,'DEMO-OLD-1','2026-01-01',CURDATE())", (a,))
+        self.c.execute("INSERT INTO animal_eids (animal_id, code, fitted_on, active_code) VALUES (%s,'DEMO-NEW-1','2026-01-01','DEMO-NEW-1')", (a,))
         try:
             r = self.good(tags=['DEMO-OLD-1', *tags[1:]]); self.assertEqual((r['result'], r['data']['tags'][0]['state']), ('partial', 'retired'))
             r = self.good(tags=[tags[0], 'DEMO-NEW-1', *tags[1:4]])            # printed and electronic tag of one animal

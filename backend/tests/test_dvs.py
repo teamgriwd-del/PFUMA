@@ -449,13 +449,18 @@ class Dvs(unittest.TestCase):
         import zrp
         self.assertEqual({p: len(d) for p, d in districts.DISTRICTS.items()}, {'Manicaland': 7, 'Mashonaland Central': 8, 'Mashonaland East': 9, 'Mashonaland West': 7,
                          'Matabeleland North': 7, 'Matabeleland South': 7, 'Midlands': 8, 'Masvingo': 7})
-        self.assertEqual(len({x for g in (districts.DISTRICTS, districts.CITIES) for d in g.values() for x in d.values()}), 64)
+        self.assertEqual(len({x for g in (districts.DISTRICTS, districts.CITIES, districts.TOWNS) for d in g.values() for x in d.values()}), 91)
         ld, added = self.real_offices()
         self.assertEqual((added, ld.load(self.c), ld.problems(self.c)), (69, 0, []))
         demo = self.one("SELECT COUNT(*) n FROM dvs_units WHERE is_demo")['n']
         self.assertGreater(demo, 69)
         self.c.execute("UPDATE dvs_units SET parent_id=NULL WHERE NOT is_demo AND name='Gutu'")
         self.assertEqual(len([x for x in ld.problems(self.c) if 'Gutu' in x]), 2)
+        for parent in ("name='Masvingo' AND kind='district' AND NOT is_demo", "name='Masvingo' AND kind='province' AND is_demo"):      # right name, wrong office
+            self.c.execute("UPDATE dvs_units SET parent_id=%s WHERE NOT is_demo AND name='Gutu'", (self.one(f"SELECT id FROM dvs_units WHERE {parent}")['id'],))
+            self.assertEqual(len([x for x in ld.problems(self.c) if 'Gutu' in x]), 2, parent)
+        self.c.execute("UPDATE dvs_units SET parent_id=99999999 WHERE NOT is_demo AND kind='national'")
+        self.assertTrue([x for x in ld.problems(self.c) if x.startswith('Not on') and 'Zimbabwe' in x])
         self.c.execute("INSERT INTO dvs_units (kind, name, parent_id, is_demo) VALUES ('district','Atlantis',NULL,FALSE)")
         self.assertTrue([x for x in ld.problems(self.c) if 'Atlantis' in x])
         # the sign-up form offers the same districts, each under its own province
@@ -475,20 +480,33 @@ class Dvs(unittest.TestCase):
         self.addCleanup(put, uid, user); self.addCleanup(put, demo_farm, farmer)
         self.addCleanup(self.c.execute, "DELETE FROM dvs_postings WHERE NOT is_demo")
         put(uid, {'avatar_seed': None, 'province': 'Masvingo', 'district': 'Chiredzi'})
+        self.addCleanup(self.c.execute, "UPDATE users SET officer_tier=%s WHERE id=%s", (self.one("SELECT officer_tier t FROM users WHERE id=%s", uid)['t'], uid))
+        self.c.execute("UPDATE users SET officer_tier='national' WHERE id=%s", (uid,))
+        demo_people = {r['id'] for r in self.all("SELECT id FROM users WHERE avatar_seed=%s", dvs.DEMO_MARKER)}
+        demo_permit = self.one("SELECT mp.id FROM movement_permits mp JOIN users u ON u.id=mp.owner_id WHERE mp.status='pending' AND u.avatar_seed=%s AND u.province='Masvingo' LIMIT 1", dvs.DEMO_MARKER)['id']
+        def old_pages():      # the pages from before the DVS workspace
+            for path, who in (('/movement-permits?status=', 'owner_id'), ('/compliance/cases', 'owner_id'), ('/users', 'id'), ('/animals', 'owner_id'), ('/verifications', 'id'),
+                              ('/vet-requests', 'requested_by'), ('/vet/farm-registry', 'id'), ('/cases', 'farmer_id')):
+                r = self.http.get(path, headers={'Authorization': f"Bearer {self.tok['private']}"})
+                self.assertEqual(r.status_code, 200, path); rows = r.get_json(); rows = rows if isinstance(rows, list) else next(v for v in rows.values() if isinstance(v, list))
+                self.assertFalse({x[who] for x in rows} & demo_people - {uid}, path)
+            self.call('private', 'PATCH', f'/movement-permits/{demo_permit}/reject', {'reason': 'x'}, 404)
+            self.assertFalse(any(f['farmer']['id'] in demo_people for f in self.call('private', 'GET', '/vet/shared-collars')))
+        old_pages()
         put(demo_farm, {'avatar_seed': dvs.DEMO_MARKER, 'province': 'Masvingo', 'district': 'Chiredzi'})
         unit = lambda kind, name: self.one("SELECT id FROM dvs_units WHERE kind=%s AND name=%s AND NOT is_demo", kind, name)['id']
         def post(kind, name):
             self.c.execute("DELETE FROM dvs_postings WHERE user_id=%s", (uid,))
-            self.c.execute("INSERT INTO dvs_postings (user_id, unit_id, post, permit_rank, starts_on, is_demo) VALUES (%s,%s,'Vet','District Veterinary Officer',%s,FALSE)", (uid, unit(kind, name), ago(1)))
+            self.c.execute("INSERT INTO dvs_postings (user_id, unit_id, post, permit_rank, starts_on, is_demo) VALUES (%s,%s,'Vet','GVO',%s,FALSE)", (uid, unit(kind, name), ago(1)))
         farms = lambda who: {f['id'] for f in self.call(who, 'GET', '/dvs/farms')['farms']}
-        post('district', 'Chiredzi')
+        post('district', 'Chiredzi'); old_pages()
         self.assertIn(demo_farm, farms('district')); self.assertNotIn(demo_farm, farms('private'))
         self.assertEqual((self.call('private', 'GET', '/dvs/orders'), self.call('private', 'GET', '/dvs/permits')['permits']), ([], []))
         self.call('private', 'GET', f"/dvs/tanks/{self.tank['Marula']}", expect=404)
         put(demo_farm, {'avatar_seed': None, 'province': 'Masvingo', 'district': 'Chiredzi'})      # now a real farmer
         self.assertNotIn(demo_farm, farms('district')); self.assertIn(demo_farm, farms('private'))
         put(demo_farm, {'avatar_seed': dvs.DEMO_MARKER, 'province': 'Masvingo', 'district': 'Chiredzi'})
-        post('national', 'Zimbabwe')
+        post('national', 'Zimbabwe'); old_pages()
         self.call('private', 'GET', '/dvs/overview'); self.assertNotIn(demo_farm, farms('private'))
         offices = {w: {u['id'] for u in self.call(w, 'GET', '/dvs/queries')['units']} for w in ('private', 'national')}
         self.assertEqual((len(offices['private']), len(offices['national'])), (68, 68)); self.assertFalse(offices['private'] & offices['national'])
@@ -515,7 +533,36 @@ class Dvs(unittest.TestCase):
             r = self.http.post('/broadcasts', json={'title': 'x', 'message': 'y', 'target_role': 'Farmer'}, headers=vet)
             self.assertEqual(r.status_code, 409)
         import load_districts
-        self.assertTrue([x for x in load_districts.problems(self.c) if x.startswith('DVS posting')])
+        flagged = lambda: [x for x in load_districts.problems(self.c) if x.startswith('DVS posting')]
+        self.assertTrue(flagged())
+        self.c.execute("UPDATE dvs_units SET parent_id=%s, is_demo=TRUE WHERE id=%s", (d['parent_id'], d['id']))
+        self.assertFalse(flagged())
+        me = self.uid['district']
+        self.addCleanup(self.c.execute, "UPDATE users SET avatar_seed=%s WHERE id=%s", (dvs.DEMO_MARKER, me))
+        self.addCleanup(self.c.execute, "UPDATE dvs_postings SET unit_id=%s, is_demo=TRUE WHERE user_id=%s", (d['id'], me))
+        def bad():
+            self.assertEqual(self.call('district', 'GET', '/dvs/me', expect=409)['error'], dvs.NOT_LINKED); self.assertEqual(len(flagged()), 1)
+        self.c.execute("UPDATE dvs_postings SET unit_id=99999999 WHERE user_id=%s", (me,)); bad()      # the office itself is missing
+        self.c.execute("UPDATE dvs_postings SET unit_id=%s WHERE user_id=%s", (d['id'], me))
+        self.c.execute("UPDATE users SET avatar_seed=NULL WHERE id=%s", (me,)); bad()                  # a real vet in a demo post
+        self.c.execute("UPDATE users SET avatar_seed=%s WHERE id=%s", (dvs.DEMO_MARKER, me))
+        self.real_offices()
+        real = self.one("SELECT id FROM dvs_units WHERE kind='district' AND name='Chiredzi' AND NOT is_demo")['id']
+        self.c.execute("UPDATE dvs_postings SET unit_id=%s, is_demo=FALSE WHERE user_id=%s", (real, me)); bad()      # a demo vet in a real post
+
+    def test_a_demo_rule_and_a_real_rule_with_one_code(self):
+        put = lambda demo: self.c.execute("INSERT INTO dvs_rules (code, title, active, is_demo) VALUES ('test_both','x',TRUE,%s)", (demo,))
+        self.addCleanup(self.c.execute, "DELETE FROM dvs_rules WHERE code='test_both'")
+        put(False)
+        self.assertIsNone(dvs.rule_on(self.c, 'test_both', True)); self.assertFalse(dvs.rule_on(self.c, 'test_both', False)['is_demo'])
+        put(True)
+        self.assertTrue(dvs.rule_on(self.c, 'test_both', True)['is_demo']); self.assertFalse(dvs.rule_on(self.c, 'test_both', False)['is_demo'])
+        with self.assertRaises(pfuma.pymysql.err.IntegrityError):
+            put(True)
+        # a database made before 2026-12-28 has one copy per code
+        self.c.execute("DELETE FROM dvs_rules WHERE code='test_both' AND is_demo")
+        self.c.execute("ALTER TABLE dvs_rules DROP INDEX uq_dvs_rule, ADD UNIQUE KEY code (code)")
+        dvs.ensure_schema(self.c); dvs.ensure_schema(self.c); put(True)
 
 
 if __name__ == '__main__':

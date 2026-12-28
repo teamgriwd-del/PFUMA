@@ -47,31 +47,35 @@ def problems(c):
     """What a person has to fix before real vets are posted."""
     out, rows = [], real_units(c)
     by_id = {u['id']: u for u in rows}
-    above = lambda u: (by_id.get(u['parent_id']) or {}).get('name')
+    def above(u):
+        up = by_id.get(u['parent_id'])      # not there: a missing, demo or field office
+        return None if u['parent_id'] is None else (up['kind'], up['name']) if up else ('unknown', u['parent_id'])
     found = [(u['kind'], u['name'], above(u)) for u in rows]
-    wanted = {('national', 'Zimbabwe', None)} | {('province', p, 'Zimbabwe') for p in districts.DISTRICTS} \
-        | {('district', d, p) for p, names in districts.DISTRICTS.items() for d in names}
+    wanted = {('national', 'Zimbabwe', None)} | {('province', p, ('national', 'Zimbabwe')) for p in districts.DISTRICTS} \
+        | {('district', d, ('province', p)) for p, names in districts.DISTRICTS.items() for d in names}
     out += [f'Missing: {k} {n}' for k, n, _ in sorted(wanted - set(found), key=str)]
     out += [f"Not on the checked list, or under the wrong office: {k} {n} (row {u['id']})" for (k, n, p), u in zip(found, rows) if (k, n, p) not in wanted]
     out += [f'Entered twice: {k} {n}' for k, n, p in sorted({x for x in found if found.count(x) > 1}, key=str)]
     for label, module, table in (('DVS', dvs, 'dvs'), ('ZRP', zrp, 'zrp')):
         c.execute(f"SELECT p.*, u.kind, u.is_demo AS unit_demo, u.parent_id FROM {table}_postings p LEFT JOIN {table}_units u ON u.id=p.unit_id WHERE p.revoked_at IS NULL")
         for p in c.fetchall():
-            if not p['kind'] or module.broken_posting(c, p):
-                out.append(f"{label} posting {p['id']} isn't linked to its district, province and country")
+            if module.broken_posting(c, p):
+                out.append(f"{label} posting {p['id']} isn't linked to its district, province and country, or mixes demo and real")
     return out
 
 
 def notes(c):
     """Things to look at that don't stop the rollout."""
     find, out = zrp.district_finder(), []
-    c.execute("SELECT district, province FROM users WHERE role='Farmer' AND (avatar_seed IS NULL OR avatar_seed<>%s)", (dvs.DEMO_MARKER,))
+    c.execute("SELECT id, district, province FROM users WHERE role='Farmer' AND (avatar_seed IS NULL OR avatar_seed<>%s)", (dvs.DEMO_MARKER,))
     farmers = c.fetchall()
-    names = set(districts.PROVINCE_OF)
-    exact = sum(1 for f in farmers if (f['district'] or '').strip() in names and districts.PROVINCE_OF[f['district'].strip()] == f['province'])
+    covered = lambda f: f['province'] in districts.DISTRICTS and (f['district'] or '').strip() in districts.DISTRICTS[f['province']]
+    alone = [str(f['id']) for f in farmers if not covered(f)]
     read = sum(1 for f in farmers if find(f['district']))
-    out.append(f'Real farmer accounts: {len(farmers)}. District written as on the list, in the right province: {exact}. Readable by a road check: {read}. '
-               f'A posted district vet only sees the {exact}.')
+    out.append(f'Real farmer accounts: {len(farmers)}. With a DVS district office: {len(farmers) - len(alone)}. Readable by a road check: {read}.')
+    if alone:
+        out.append(f"No district vet sees these accounts (a city, a town, or a district written differently): {', '.join(alone)}. "
+                   'Check each one with the farmer. DVS still has to say who covers the cities and towns.')
     c.execute("""SELECT cc.id FROM compliance_cases cc JOIN users u ON u.id=cc.owner_id WHERE cc.conditional_clearance AND cc.conditional_until > %s
                     AND cc.stage NOT IN ('resolved','waived') ORDER BY cc.id""", (dvs.today() + dvs.datetime.timedelta(days=6),))
     long = [str(r['id']) for r in c.fetchall()]

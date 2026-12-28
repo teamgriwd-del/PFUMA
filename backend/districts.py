@@ -7,10 +7,12 @@ Checked 2026-12-28 against three public sources:
 - Veterinary Services presentation on the Commercial Farmers' Union site (disease614.pdf): 60 district
   offices. It gives the number, not the names, so DVS still has to confirm its own list.
 
-ZIMSTAT counts 91 census districts because it splits towns from the rural district around them.
-DISTRICTS holds the 60 rural ones, which match the 60 offices. CITIES holds the four districts of
-Harare and Bulawayo provinces; no DVS district office was found for them. The other towns are
-left out, so a paper that only says 'Rusape' is read by a person.
+ZIMSTAT counts 91 census districts because it splits towns from the rural district around them:
+60 in DISTRICTS, 4 in CITIES and 27 in TOWNS. Road checks compare all 91, so Mutare Urban and
+Mutare Rural are two places.
+
+Which DVS office covers a place is a separate question. DISTRICTS is also our DVS office list,
+because it matches the count of 60. No office is given for a city or a town until DVS says who covers it.
 """
 
 DISTRICTS = {      # province: {district: code}
@@ -36,6 +38,17 @@ CITIES = {
     'Bulawayo': {'Bulawayo': 'ZWE.001.001'},
     'Harare': {'Harare': 'ZWE.010.001', 'Chitungwiza': 'ZWE.010.002', 'Epworth': 'ZWE.010.003'},
 }
+TOWNS = {
+    'Manicaland': {'Mutare Urban': 'ZWE.002.008', 'Rusape': 'ZWE.002.009', 'Chipinge Urban': 'ZWE.002.010'},
+    'Mashonaland Central': {'Mvurwi': 'ZWE.003.009', 'Bindura Urban': 'ZWE.003.010'},
+    'Mashonaland East': {'Marondera Urban': 'ZWE.004.010', 'Ruwa': 'ZWE.004.011'},
+    'Mashonaland West': {'Kadoma Urban': 'ZWE.005.003', 'Chinhoyi': 'ZWE.005.007', 'Chegutu Urban': 'ZWE.005.008', 'Kariba Urban': 'ZWE.005.009',
+                         'Norton': 'ZWE.005.010', 'Karoi': 'ZWE.005.011'},
+    'Matabeleland North': {'Hwange Urban': 'ZWE.006.008', 'Victoria Falls': 'ZWE.006.009'},
+    'Matabeleland South': {'Gwanda Urban': 'ZWE.007.008', 'Beitbridge Urban': 'ZWE.007.009', 'Plumtree': 'ZWE.007.010'},
+    'Midlands': {'Gweru Urban': 'ZWE.008.009', 'Kwekwe Urban': 'ZWE.008.010', 'Redcliff': 'ZWE.008.011', 'Zvishavane Urban': 'ZWE.008.012',
+                 'Shurugwi Urban': 'ZWE.008.013', 'Gokwe South Urban': 'ZWE.008.014'},      # OCHA writes 'Shurugwi Town'
+    'Masvingo': {'Masvingo Urban': 'ZWE.009.008', 'Chiredzi Urban': 'ZWE.009.009'},
+    'Harare': {'Harare Rural': 'ZWE.010.004'},      # the one place here that isn't a town
+}
 ALSO = {'Centenary': 'Muzarabani', 'Wedza': 'Hwedza', 'UMP': 'Uzumba-Maramba-Pfungwe'}      # other names for the same district
-
-PROVINCE_OF = {d: p for group in (DISTRICTS, CITIES) for p, names in group.items() for d in names}
