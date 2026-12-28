@@ -3592,12 +3592,14 @@ function App() {
   // vet keeps the ordinary dashboard. undefined = still asking the server.
   const [dvs, setDvs] = useState(undefined);
   const [dvsTarget, setDvsTarget] = useState(null);
+  const [postingProblem, setPostingProblem] = useState('');      // the officer's posting exists but isn't set up properly
+  useEffect(() => setPostingProblem(''), [currentUser?.token]);
   useEffect(() => {
     setDvs(undefined); setDvsTarget(null);
     if (currentUser?.role !== 'Veterinarian') return undefined;
     let live = true;
     fetch(`${API}/dvs/me`, { headers: { Authorization: `Bearer ${currentUser.token}` } })
-      .then(r => (r.ok ? r.json() : null)).catch(() => null)
+      .then(async r => { if (r.ok) return r.json(); if (r.status === 409 && live) setPostingProblem((await r.json()).error); return null; }).catch(() => null)
       .then(d => { if (live) setDvs(d?.posting ? d : null); });
     return () => { live = false; };
   }, [currentUser?.role, currentUser?.token]);
@@ -3610,7 +3612,7 @@ function App() {
     if (currentUser?.role !== 'Police') return undefined;
     let live = true;
     fetch(`${API}/zrp/me`, { headers: { Authorization: `Bearer ${currentUser.token}` } })
-      .then(r => (r.ok ? r.json() : null)).catch(() => null)
+      .then(async r => { if (r.ok) return r.json(); if (r.status === 409 && live) setPostingProblem((await r.json()).error); return null; }).catch(() => null)
       .then(d => { if (live) setZrp(d?.posting ? d : null); });
     return () => { live = false; };
   }, [currentUser?.role, currentUser?.token]);
@@ -4228,6 +4230,7 @@ function App() {
 
         {/* Tab content */}
         <div className={`flex-1 ${activeTab === 'vet' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+          {postingProblem && <p role="alert" className="m-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">{postingProblem}</p>}
           {activeTab === 'dashboard' && (
             <ErrorBoundary>
               {role === 'Farmer'       && <FarmerDashboard      animals={animals} auditLog={auditLog} inventory={inventory} notifications={notifications} nearbyFarmers={nearbyFarmers} currentUser={currentUser} setActiveTab={setActiveTab} onListAnimal={handleListAnimal} />}

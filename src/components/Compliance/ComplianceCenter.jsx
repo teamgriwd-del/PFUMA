@@ -370,7 +370,7 @@ const VetCase = ({ c, currentUser, onChanged }) => {
               </div>
             )}
             {c.stage === 'penalty' && !waiting && c.can_unlock && (
-              <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">Review date
+              <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">Review date{c.permission_latest ? `, ${onDay(c.permission_latest)} at the latest` : ''}
                 <input type="date" value={until} max={c.permission_latest || undefined} onChange={e => setUntil(e.target.value)} className="border border-gray-200 rounded-xl px-2 py-1.5 bg-white" /></label>
             )}
             {c.stage === 'penalty' && !waiting && c.can_unlock && (

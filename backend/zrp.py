@@ -24,7 +24,8 @@ import unicodedata
 
 from flask import g, jsonify, request
 
-from dvs import (DEMO_MARKER, ZW, Stop, clean, day, key, marks, month_of, month_span, months_back, phone_time, text, today,
+import districts
+from dvs import (DEMO_MARKER, NOT_LINKED, ZW, Stop, clean, day, key, marks, month_of, month_span, months_back, phone_time, text, today,
                  utcnow, whole)
 from herd import norm_tag
 
@@ -143,6 +144,19 @@ def ensure_schema(c, add_column_if_missing):
 
 
 # ── posting and scope ────────────────────────────────────────────
+def broken_posting(c, p):
+    """True when a posting's office has no unbroken line up to the country, or mixes demo and real offices.
+    Nothing can be scoped safely then, so the officer is told instead of shown another area's records."""
+    line, up = ('station', 'district', 'province', 'national'), p['unit_id']
+    for kind in line[line.index(p['kind']):]:
+        c.execute("SELECT kind, parent_id, is_demo FROM zrp_units WHERE id=%s", (up,))
+        u = c.fetchone()
+        if not u or u['kind'] != kind or bool(u['is_demo']) != bool(p['is_demo']):
+            return True
+        up = u['parent_id']
+    return False
+
+
 def posting_of(c, user):
     """This user's current ZRP posting with its place in the force, or None."""
     if not user or user.get('role') != 'Police' or user.get('verification_status') != 'verified':
@@ -153,6 +167,8 @@ def posting_of(c, user):
     p = c.fetchone()
     if not p:
         return None
+    if broken_posting(c, p):
+        raise Stop(NOT_LINKED, 409)
     p['level'] = p['kind'] if p['kind'] != 'station' else 'lead' if p['in_charge'] else 'team'
     p['full_name'] = user['full_name']
     p['chain'], up = [], p['unit_id']
@@ -235,19 +251,19 @@ SIDES = 'north|south|east|west|central'
 UNSURE = {'or', 'and', 'either', 'via', 'then', 'not', 'from', 'near', 'province', 'provinces', 'district', 'districts', *SIDES.split('|')}
 
 
-def district_finder(c):
+def district_finder():
     """Returns find(text): the one district a written place names, or None when a person has to read it.
     'Gutu, Masvingo Province' is Gutu. None for 'Masvingo Province' (no district), 'Gutu or Masvingo District'
     (two), 'Gutu, Masvingo' (Masvingo is a district too) and 'Gutu, Midlands' (Gutu isn't in Midlands)."""
     plain = lambda x: ' '.join('mount' if w == 'mt' else w for w in re.findall(r'[a-z]+', (x or '').lower()))
-    c.execute("""SELECT DISTINCT d.name, p.name AS province FROM dvs_units d JOIN dvs_units p ON p.id=d.parent_id WHERE d.kind='district'""")
-    known = {plain(r['name']): plain(r['province']) for r in c.fetchall()}
-    for city in ('harare', 'chitungwiza', 'epworth', 'bulawayo'):
-        known.setdefault(city, 'bulawayo' if city == 'bulawayo' else 'harare')
+    # From the checked list, never from the office table: that can be empty, or hold only demo offices.
+    known = {plain(d): plain(p) for d, p in districts.PROVINCE_OF.items()}
+    same = {plain(other): plain(d) for other, d in districts.ALSO.items()}
+    known.update({other: known[d] for other, d in same.items()})
     longest = lambda names: sorted(names, key=len, reverse=True)
     # a province that shares its name with a district only counts as the province when it says so
     provinces = [(p, re.compile(rf"\b{p}{' (?:metropolitan )?province' if p in known else '(?: province)?'}\b")) for p in longest(set(known.values()))]
-    districts = [(d, re.compile(rf'\b{d}\b(?: ({SIDES})\b)?(?: (?:rural|urban)\b)?(?: district\b)?')) for d in longest(known)]
+    places = [(d, re.compile(rf'\b{d}\b(?: ({SIDES})\b)?(?: (?:rural|urban)\b)?(?: district\b)?')) for d in longest(known)]
 
     def find(text):
         if re.search(r'[/&+?;]', text or ''):
@@ -257,8 +273,8 @@ def district_finder(c):
             left, n = there.subn(' | ', left)
             if n:
                 within.add(p)
-        for d, there in districts:
-            hits |= {(d, *filter(None, [m[1]])) for m in there.finditer(left)}
+        for d, there in places:
+            hits |= {(same.get(d, d), *filter(None, [m[1]])) for m in there.finditer(left)}
             left = there.sub(' | ', left)
         if len(hits) != 1 or UNSURE & set(left.split()):      # a word that changes the meaning was left over
             return None
@@ -870,7 +886,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
                 wrong.append('they are for different people'); names = f"Clearance: {rows[0]['seller']}. Permit: {permit['owner']}"
             elif on_paper and permit['animal_id'] not in on_paper:
                 ask.append('the permit was asked for with an animal that is not on the clearance')
-            find = district_finder(c)
+            find = district_finder()
             to, goals = find(permit['to_district']), [((x['buyer_destination'] or '').strip(), find(x['buyer_destination'])) for x in lots]
             blank = sum(1 for g, _ in goals if not g)
             other = sorted({g for g, d in goals if d and to and d != to})

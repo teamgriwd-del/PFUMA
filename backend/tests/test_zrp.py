@@ -264,6 +264,26 @@ class Zrp(unittest.TestCase):
             self.c.execute("UPDATE movement_permits SET to_district=%s, from_district=%s WHERE permit_number=%s", (*permit.values(), demo.PERMIT))
             for x in sale: self.c.execute("UPDATE sale_clearances SET buyer_destination=%s WHERE id=%s", (x['buyer_destination'], x['id']))
 
+    def test_road_checks_read_districts_without_the_office_list(self):
+        import zrp
+        def read():
+            find = zrp.district_finder()
+            return [find(x) for x in ('Harare', 'Bulawayo Urban', 'Chitungwiza', 'Epworth', 'Gutu', 'Centenary', 'Wedza', 'UMP district', 'Harare, Bulawayo', 'Bulawayo, Midlands', 'Rusape')]
+        want = [('harare',), ('bulawayo',), ('chitungwiza',), ('epworth',), ('gutu',), ('muzarabani',), ('hwedza',), ('uzumba maramba pfungwe',), None, None, None]
+        self.assertEqual(read(), want)
+        self.c.execute("UPDATE dvs_units SET kind=CONCAT('x', kind)")      # as if the office list were empty
+        try: self.assertEqual(read(), want)
+        finally: self.c.execute("UPDATE dvs_units SET kind=SUBSTRING(kind, 2)")
+
+    def test_a_police_posting_that_is_not_linked_says_so(self):
+        import dvs
+        s = self.one("SELECT u.id, u.parent_id FROM zrp_units u JOIN zrp_postings p ON p.unit_id=u.id WHERE p.user_id=%s", self.u['lead']['id'])
+        self.c.execute("UPDATE zrp_units SET parent_id=NULL WHERE id=%s", (s['id'],))
+        try:
+            for path in ('/zrp/me', '/zrp/overview', '/clearances'):
+                self.assertEqual(self.call('lead', 'GET', path, expect=409)['error'], dvs.NOT_LINKED)
+        finally: self.c.execute("UPDATE zrp_units SET parent_id=%s WHERE id=%s", (s['parent_id'], s['id']))
+
     def test_a_shared_surname_is_not_enough_to_pick_an_account(self):
         f = self.u['farmer']; last = f['full_name'].split()[-1]
         to = lambda i: self.one("SELECT farmer_id FROM zrp_cases WHERE id=%s", i)['farmer_id']

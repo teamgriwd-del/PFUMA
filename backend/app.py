@@ -2565,10 +2565,12 @@ def _case_row_sql():
 
 def latest_permission_day():
     """The last review date a vet may give for a one-sale permission, or None for no limit.
-    PFUMA_SALE_PERMISSION_DAYS sets it, counting today as day one. It stays unset until DVS agrees a number."""
+    Seven days, counting today as day one: PFUMA's own pilot rule (Arnold, 2026-12-28) until DVS confirms a
+    number. PFUMA_SALE_PERMISSION_DAYS changes it, and 0 means no limit."""
     import herd as _herd
     days = os.environ.get('PFUMA_SALE_PERMISSION_DAYS', '').strip()
-    return _herd.today() + datetime.timedelta(int(days) - 1) if days.isdigit() and int(days) else None
+    days = days if days.isdigit() else '7'
+    return _herd.today() + datetime.timedelta(int(days) - 1) if int(days) else None
 
 
 def lock_animal(db, c, animal_id):

@@ -6,6 +6,7 @@ Skipped unless PFUMA_DB_NAME ends in _test, so it can never write to a working d
 import datetime
 import io
 import os
+import re
 import sys
 import unittest
 import unittest.mock
@@ -435,6 +436,86 @@ class Dvs(unittest.TestCase):
         self.assertEqual(r['sent'], len(got)); self.assertEqual({x['district'] for x in got}, {'Chiredzi'})
         self.call('district', 'POST', '/dvs/broadcast', {'message': 'x', 'part': 'Gutu'}, expect=400)
         self.call('province', 'POST', '/dvs/broadcast', {'message': ' '}, expect=400)
+
+    # ── the district list, and real offices beside demo ones ──
+    def real_offices(self):
+        """Loads the checked list, and takes it out again after the test."""
+        import load_districts
+        self.addCleanup(self.c.execute, 'DELETE FROM dvs_units WHERE NOT is_demo')
+        return load_districts, load_districts.load(self.c)
+
+    def test_the_district_list_loads_once_and_is_checked(self):
+        import districts
+        import zrp
+        self.assertEqual({p: len(d) for p, d in districts.DISTRICTS.items()}, {'Manicaland': 7, 'Mashonaland Central': 8, 'Mashonaland East': 9, 'Mashonaland West': 7,
+                         'Matabeleland North': 7, 'Matabeleland South': 7, 'Midlands': 8, 'Masvingo': 7})
+        self.assertEqual(len({x for g in (districts.DISTRICTS, districts.CITIES) for d in g.values() for x in d.values()}), 64)
+        ld, added = self.real_offices()
+        self.assertEqual((added, ld.load(self.c), ld.problems(self.c)), (69, 0, []))
+        demo = self.one("SELECT COUNT(*) n FROM dvs_units WHERE is_demo")['n']
+        self.assertGreater(demo, 69)
+        self.c.execute("UPDATE dvs_units SET parent_id=NULL WHERE NOT is_demo AND name='Gutu'")
+        self.assertEqual(len([x for x in ld.problems(self.c) if 'Gutu' in x]), 2)
+        self.c.execute("INSERT INTO dvs_units (kind, name, parent_id, is_demo) VALUES ('district','Atlantis',NULL,FALSE)")
+        self.assertTrue([x for x in ld.problems(self.c) if 'Atlantis' in x])
+        # the sign-up form offers the same districts, each under its own province
+        page = open(os.path.join(os.path.dirname(pfuma.__file__), '..', 'src', 'components', 'IntelAI', 'AuthPortal.jsx'), encoding='utf-8').read()
+        block = page[page.index('const DISTRICTS = {'):]; block = block[:block.index('};')]
+        form = {p: re.findall(r"'([^']+)'", names) for p, names in re.findall(r"'([^']+)':\s*\[(.*?)\]", block)}
+        find = zrp.district_finder()
+        self.assertEqual({p: {find(d)[0] for d in ds} for p, ds in form.items()},
+                         {p: {find(d)[0] for d in ds} for g in (districts.DISTRICTS, districts.CITIES) for p, ds in g.items()})
+        self.assertEqual({d for p in districts.DISTRICTS for d in form[p]}, {d for ds in districts.DISTRICTS.values() for d in ds})
+
+    def test_a_real_vet_and_a_demo_vet_never_share_records(self):
+        ld, _ = self.real_offices()
+        demo_farm, uid = self.uid['farmer'], self.uid['private']
+        user = self.one("SELECT avatar_seed, province, district FROM users WHERE id=%s", uid); farmer = self.one("SELECT avatar_seed, province, district FROM users WHERE id=%s", demo_farm)
+        def put(i, u): self.c.execute("UPDATE users SET avatar_seed=%s, province=%s, district=%s WHERE id=%s", (u['avatar_seed'], u['province'], u['district'], i))
+        self.addCleanup(put, uid, user); self.addCleanup(put, demo_farm, farmer)
+        self.addCleanup(self.c.execute, "DELETE FROM dvs_postings WHERE NOT is_demo")
+        put(uid, {'avatar_seed': None, 'province': 'Masvingo', 'district': 'Chiredzi'})
+        put(demo_farm, {'avatar_seed': dvs.DEMO_MARKER, 'province': 'Masvingo', 'district': 'Chiredzi'})
+        unit = lambda kind, name: self.one("SELECT id FROM dvs_units WHERE kind=%s AND name=%s AND NOT is_demo", kind, name)['id']
+        def post(kind, name):
+            self.c.execute("DELETE FROM dvs_postings WHERE user_id=%s", (uid,))
+            self.c.execute("INSERT INTO dvs_postings (user_id, unit_id, post, permit_rank, starts_on, is_demo) VALUES (%s,%s,'Vet','District Veterinary Officer',%s,FALSE)", (uid, unit(kind, name), ago(1)))
+        farms = lambda who: {f['id'] for f in self.call(who, 'GET', '/dvs/farms')['farms']}
+        post('district', 'Chiredzi')
+        self.assertIn(demo_farm, farms('district')); self.assertNotIn(demo_farm, farms('private'))
+        self.assertEqual((self.call('private', 'GET', '/dvs/orders'), self.call('private', 'GET', '/dvs/permits')['permits']), ([], []))
+        self.call('private', 'GET', f"/dvs/tanks/{self.tank['Marula']}", expect=404)
+        put(demo_farm, {'avatar_seed': None, 'province': 'Masvingo', 'district': 'Chiredzi'})      # now a real farmer
+        self.assertNotIn(demo_farm, farms('district')); self.assertIn(demo_farm, farms('private'))
+        put(demo_farm, {'avatar_seed': dvs.DEMO_MARKER, 'province': 'Masvingo', 'district': 'Chiredzi'})
+        post('national', 'Zimbabwe')
+        self.call('private', 'GET', '/dvs/overview'); self.assertNotIn(demo_farm, farms('private'))
+        offices = {w: {u['id'] for u in self.call(w, 'GET', '/dvs/queries')['units']} for w in ('private', 'national')}
+        self.assertEqual((len(offices['private']), len(offices['national'])), (68, 68)); self.assertFalse(offices['private'] & offices['national'])
+        self.call('private', 'POST', '/dvs/queries', {'unit_id': min(offices['national']), 'subject': 'x', 'message': 'y'}, 400)
+        # loading the real list changes nothing for a demo permit: it still meets the demo district's orders
+        c = self.db.cursor(); demo_d = self.one("SELECT id FROM dvs_units WHERE kind='district' AND name='Chiredzi' AND is_demo")['id']
+        seen = []
+        class Spy:
+            def execute(s, sql, a=()): seen.append((sql, a)); return c.execute(sql, a)
+            def __getattr__(s, n): return getattr(c, n)
+        p = self.one("SELECT mp.* FROM movement_permits mp JOIN users u ON u.id=mp.owner_id WHERE mp.from_district='Chiredzi' AND u.avatar_seed=%s LIMIT 1", dvs.DEMO_MARKER)
+        dvs.permit_checks(Spy(), p)
+        self.assertTrue([1 for s, a in seen if 'dvs_orders' in s and demo_d in a])
+
+    def test_a_posting_that_is_not_linked_says_so(self):
+        d = self.one("SELECT id, parent_id FROM dvs_units WHERE kind='district' AND name='Chiredzi' AND is_demo")
+        self.addCleanup(self.c.execute, "UPDATE dvs_units SET parent_id=%s, is_demo=TRUE WHERE id=%s", (d['parent_id'], d['id']))
+        vet = {'Authorization': f"Bearer {self.tok['district']}"}
+        for change in ("parent_id=NULL", "parent_id=99999999", f"parent_id={d['parent_id']}, is_demo=FALSE"):
+            self.c.execute(f"UPDATE dvs_units SET {change} WHERE id=%s", (d['id'],))
+            for path in ('/dvs/me', '/dvs/overview', '/dvs/farms', '/compliance/cases'):
+                r = self.http.get(path, headers=vet)
+                self.assertEqual((r.status_code, r.get_json()['error']), (409, dvs.NOT_LINKED), path)
+            r = self.http.post('/broadcasts', json={'title': 'x', 'message': 'y', 'target_role': 'Farmer'}, headers=vet)
+            self.assertEqual(r.status_code, 409)
+        import load_districts
+        self.assertTrue([x for x in load_districts.problems(self.c) if x.startswith('DVS posting')])
 
 
 if __name__ == '__main__':

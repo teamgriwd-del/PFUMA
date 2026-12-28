@@ -350,6 +350,22 @@ def marks(items):
 
 
 # ── posting and scope ────────────────────────────────────────────
+def broken_posting(c, p):
+    """True when a posting's office has no unbroken line up to the country, or mixes demo and real offices.
+    Nothing can be scoped safely then, so the officer is told instead of shown another area's records."""
+    line, up = ('ahmc', 'district', 'province', 'national'), p['unit_id']
+    for kind in line[line.index(p['kind']):]:
+        c.execute("SELECT kind, parent_id, is_demo FROM dvs_units WHERE id=%s", (up,))
+        u = c.fetchone()
+        if not u or u['kind'] != kind or bool(u['is_demo']) != bool(p['is_demo']):
+            return True
+        up = u['parent_id']
+    return False
+
+
+NOT_LINKED = "Your posting isn't linked to its district and province yet. Ask the PFUMA administrator to finish setting it up."
+
+
 def posting_of(c, user):
     """This user's current DVS posting with its place in the hierarchy, or None."""
     if not user or user.get('role') != 'Veterinarian' or user.get('verification_status') != 'verified':
@@ -360,6 +376,8 @@ def posting_of(c, user):
     p = c.fetchone()
     if not p:
         return None
+    if broken_posting(c, p):
+        raise Stop(NOT_LINKED, 409)
     p['level'] = LEVEL[p['kind']]
     p['full_name'] = user['full_name']
     p['station'] = {'national': 'DVS head office', 'province': f"{p['unit_name']} province",
@@ -383,7 +401,7 @@ TANK_SQL = """SELECT t.*, a.name AS ahmc, d.id AS district_id, d.name AS distric
 
 
 def tanks_in_scope(c, me, unit_id=None, tank_id=None):
-    where, args = [], []
+    where, args = ['t.is_demo=%s'], [bool(me['is_demo'])]      # a demo posting and a real one never share a figure
     if me['level'] == 'field':
         where.append("t.id IN (SELECT tank_id FROM dvs_coverage WHERE posting_id=%s)"); args.append(me['id'])
     elif me['level'] != 'national':
@@ -392,7 +410,7 @@ def tanks_in_scope(c, me, unit_id=None, tank_id=None):
         where.append("(a.id=%s OR d.id=%s OR p.id=%s)"); args += [unit_id] * 3
     if tank_id:
         where.append("t.id=%s"); args.append(tank_id)
-    c.execute(TANK_SQL + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY p.name, d.name, a.name, t.name", args)
+    c.execute(TANK_SQL + " WHERE " + " AND ".join(where) + " ORDER BY p.name, d.name, a.name, t.name", args)
     return c.fetchall()
 
 
@@ -406,7 +424,7 @@ def the_tank(c, me, tank_id):
 def scope_districts(c, me):
     """Districts this posting may handle movement permits for."""
     if me['level'] == 'national':
-        c.execute("SELECT id, name FROM dvs_units WHERE kind='district'")
+        c.execute("SELECT id, name FROM dvs_units WHERE kind='district' AND is_demo=%s", (bool(me['is_demo']),))
     elif me['level'] == 'province':
         c.execute("SELECT id, name FROM dvs_units WHERE kind='district' AND parent_id=%s", (me['unit_id'],))
     else:
@@ -611,7 +629,7 @@ def permit_checks(c, p):
         out.append({'label': label, 'state': state, 'detail': detail})
 
     def district(name):
-        c.execute("SELECT id, name FROM dvs_units WHERE kind='district' AND name=%s AND (NOT is_demo OR %s) ORDER BY is_demo LIMIT 1", ((name or '').strip(), demo))
+        c.execute("SELECT id, name FROM dvs_units WHERE kind='district' AND name=%s AND is_demo=%s ORDER BY id LIMIT 1", ((name or '').strip(), demo))
         return c.fetchone()
 
     def orders(d_id, tank_id):
@@ -693,15 +711,15 @@ def issue_block(c, permit_id, user):
 def handles(c, me, permit):
     if me['level'] == 'field' and not me['permit_rank']:
         return False
-    if me['is_demo'] and not is_demo_user(c, permit['owner_id']):
+    if bool(me['is_demo']) != is_demo_user(c, permit['owner_id']):
         return False
     return (permit['from_district'] or '').strip().lower() in {n.lower() for n in scope_districts(c, me).values()}
 
 
 def farm_area(c, me, place='u'):
     """(SQL condition on users u, args) for the registered farms this posting looks after.
-    A demo posting only ever reaches demo farmers, so a demo can run beside real accounts."""
-    own, args = ('u.avatar_seed=%s', [DEMO_MARKER]) if me['is_demo'] else ('1=1', [])
+    A demo posting only reaches demo farmers and a real one never does, so a demo can run beside real accounts."""
+    own, args = 'u.avatar_seed=%s' if me['is_demo'] else '(u.avatar_seed IS NULL OR u.avatar_seed<>%s)', [DEMO_MARKER]
     if me['level'] == 'national':
         return own, args
     names = list(scope_districts(c, me).values())
@@ -717,6 +735,11 @@ def in_farm_area(c, me, user_id):
 
 # ── routes ───────────────────────────────────────────────────────
 def register(app, get_db, require_auth, require_role, create_notification):
+
+    @app.errorhandler(Stop)
+    def stopped(e):
+        """The pages outside /dvs and /zrp also look up postings, and don't catch Stop themselves."""
+        return jsonify({'error': e.message, **e.extra}), e.code
 
     def route(path, methods=('GET',), levels=None):
         """Opens the database, loads the posting, commits on success and turns Stop into JSON."""
@@ -1500,7 +1523,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
         c.execute(f"""SELECT mp.*, a.name animal_name, a.species, a.tag_id, a.brand_id, u.full_name owner_name, u.phone owner_phone, v.full_name vet_name
                         FROM movement_permits mp JOIN animals a ON a.id=mp.animal_id JOIN users u ON u.id=mp.owner_id
                         LEFT JOIN users v ON v.id=mp.vet_id
-                       WHERE TRIM(mp.from_district) IN ({marks(names)}) AND (NOT %s OR u.avatar_seed=%s) AND (mp.status='pending' OR mp.created_at>NOW()-INTERVAL 60 DAY)
+                       WHERE TRIM(mp.from_district) IN ({marks(names)}) AND %s=(u.avatar_seed<=>%s) AND (mp.status='pending' OR mp.created_at>NOW()-INTERVAL 60 DAY)
                        ORDER BY mp.status='pending' DESC, mp.created_at DESC LIMIT 200""", [*names, bool(me['is_demo']), DEMO_MARKER])
         return c.fetchall()
 
@@ -1623,8 +1646,8 @@ def register(app, get_db, require_auth, require_role, create_notification):
 
         c.execute("SELECT o.id, o.disease_name, o.district, o.province, o.details, o.affected_farms, o.animals_at_risk, o.verified_status, o.created_at, r.full_name reporter"
                   " FROM outbreaks o JOIN users r ON r.id=o.reported_by WHERE o.status='active' AND o.verified_status IN ('pending','verified')"
-                  + (' AND r.avatar_seed=%s' if me['is_demo'] else '') + ('' if national else ' AND o.province=%s') + ' ORDER BY o.created_at DESC',
-                  [*([DEMO_MARKER] if me['is_demo'] else []), *([] if national else [next(u['name'] for u in me['chain'] if u['kind'] == 'province')])])
+                  + ' AND %s=(r.avatar_seed<=>%s)' + ('' if national else ' AND o.province=%s') + ' ORDER BY o.created_at DESC',
+                  [bool(me['is_demo']), DEMO_MARKER, *([] if national else [next(u['name'] for u in me['chain'] if u['kind'] == 'province')])])
         outbreaks = c.fetchall()
 
         groups = {}
@@ -1636,7 +1659,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
         for p in permits:
             name = p['from_district'].strip()
             if national:
-                c.execute("SELECT p.name FROM dvs_units d JOIN dvs_units p ON p.id=d.parent_id WHERE d.kind='district' AND d.name=%s", (name,))
+                c.execute("SELECT p.name FROM dvs_units d JOIN dvs_units p ON p.id=d.parent_id WHERE d.kind='district' AND d.name=%s AND d.is_demo=%s", (name, bool(me['is_demo'])))
                 name = (c.fetchone() or {}).get('name')
             if name in groups:
                 groups[name]['permits'] += 1
@@ -1684,7 +1707,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
     # ── movement rules ──
     @route('/dvs/rules')
     def rules(c, me):
-        c.execute("SELECT * FROM dvs_rules ORDER BY id")
+        c.execute("SELECT * FROM dvs_rules WHERE is_demo=%s ORDER BY id", (bool(me['is_demo']),))
         rows = c.fetchall()
         for r in rows:
             r['active'] = bool(r['active'])
@@ -1695,12 +1718,14 @@ def register(app, get_db, require_auth, require_role, create_notification):
     def set_rule(c, me, rid):
         d = body()
         r = lock(c, 'dvs_rules', rid)
+        if bool(r['is_demo']) != bool(me['is_demo']):
+            raise Stop('Not found', 404)
         if not isinstance(d.get('active'), bool):
             raise Stop('Say whether the rule is on or off')
         reason = text(d.get('reason'), 'The directive or reason', 300)
         c.execute("UPDATE dvs_rules SET active=%s, starts_on=%s WHERE id=%s", (d['active'], today() if d['active'] else r['starts_on'], rid))
         log(c, me, 'rule', rid, 'Switched on' if d['active'] else 'Switched off', reason)
-        c.execute("SELECT id FROM dvs_units WHERE kind IN ('province','district')")
+        c.execute("SELECT id FROM dvs_units WHERE kind IN ('province','district') AND is_demo=%s", (bool(me['is_demo']),))
         tell(c, me, staff_at(c, [u['id'] for u in c.fetchall()]), 'dvs_rule', f"Movement rule {'on' if d['active'] else 'off'}: {r['title']}", reason)
         return {'ok': True}
 
@@ -1712,7 +1737,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
         if not tanks:
             return out
         ids = list(tanks)
-        c.execute("SELECT * FROM dvs_campaigns ORDER BY starts_on DESC")
+        c.execute("SELECT * FROM dvs_campaigns WHERE is_demo=%s ORDER BY starts_on DESC", (bool(me['is_demo']),))
         for camp in c.fetchall():
             c.execute(f"""SELECT ct.tank_id, ct.target, COALESCE(SUM(v.vaccinated),0) done, COALESCE(SUM(v.doses_wasted),0) wasted,
                                  COALESCE(SUM(v.id IS NOT NULL AND v.validated_at IS NULL),0) waiting, MAX(v.done_on) last_on
@@ -1786,14 +1811,14 @@ def register(app, get_db, require_auth, require_role, create_notification):
             q.pop('asked_by')
         below = {'national': "kind IN ('province','district')", 'province': "kind='district' AND parent_id=%s",
                  'district': "kind='ahmc' AND parent_id=%s", 'field': '1=0'}[me['level']]
-        c.execute(f"SELECT id, kind, name FROM dvs_units WHERE {below} ORDER BY kind='district', name", (me['unit_id'],) if '%s' in below else ())
+        c.execute(f"SELECT id, kind, name FROM dvs_units WHERE is_demo=%s AND {below} ORDER BY kind='district', name", (bool(me['is_demo']), *([me['unit_id']] if '%s' in below else [])))
         return {'queries': rows, 'units': c.fetchall()}
 
     @route('/dvs/queries', ['POST'], ['district', 'province', 'national'])
     def ask(c, me):
         d = body()
         uid = whole(d.get('unit_id'), 'Office', 1, 10**9)
-        c.execute("SELECT id, kind, name, parent_id FROM dvs_units WHERE id=%s", (uid,))
+        c.execute("SELECT id, kind, name, parent_id FROM dvs_units WHERE id=%s AND is_demo=%s", (uid, bool(me['is_demo'])))
         u = c.fetchone()
         if not u or uid == me['unit_id'] or not (me['level'] == 'national' or u['parent_id'] == me['unit_id']):
             raise Stop('Choose an office under yours')
@@ -1849,7 +1874,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
         names = sorted({t['district'] for t in tanks})
         c.execute(f"""SELECT SUM(status='issued' AND issued_at>=%s AND issued_at<%s) issued, SUM(status='pending') pending,
                              SUM(status='pending' AND EXISTS (SELECT 1 FROM dvs_permit_reviews r WHERE r.permit_id=movement_permits.id AND r.held)) held
-                        FROM movement_permits WHERE TRIM(from_district) IN ({marks(names)}) AND (NOT %s OR owner_id IN (SELECT id FROM users WHERE avatar_seed=%s))""",
+                        FROM movement_permits WHERE TRIM(from_district) IN ({marks(names)}) AND %s=(owner_id IN (SELECT id FROM users WHERE avatar_seed=%s))""",
                   (start, stop, *names, bool(me['is_demo']), DEMO_MARKER))
         moves = {k: int(v or 0) for k, v in c.fetchone().items()}
         c.execute(f"""SELECT cp.disease, cp.target_pct, SUM(x.target) target, SUM(x.done) done FROM dvs_campaigns cp JOIN

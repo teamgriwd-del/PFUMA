@@ -14,6 +14,7 @@ Officers of the Department of Veterinary Services see a dashboard for their leve
 - `backend/dvs.py`: tables (`dvs_*`, created when the backend starts), access rules and all `/dvs/*` routes.
 - `src/components/DVS/`: the screens. `Home.jsx` is the overview, `Farms.jsx` the farm list and farm page, `lib.js` the API calls and the offline outbox.
 - `backend/app.py`: signing or refusing a movement permit, witnessing a clearance, deciding an outbreak report and sending a broadcast all check the officer's posting.
+- `backend/districts.py`: the checked list of Zimbabwe's districts, with sources. `backend/load_districts.py`: checks the real office table, and with `--load` adds what is missing. Demo and real offices never share records. DVS still has to confirm its own list.
 - `backend/seed_dvs_demo.py`: demo data. `backend/tests/test_dvs.py`: tests.
 
 ## How access works

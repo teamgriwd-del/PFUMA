@@ -291,11 +291,12 @@ class TradeLock(unittest.TestCase):
 
     def test_the_longest_permission_can_be_set(self):
         a, case = self.animal(); self.lock(case); day = lambda n: (herd.today() + datetime.timedelta(n)).isoformat()
-        with mock.patch.dict(os.environ, PFUMA_SALE_PERMISSION_DAYS=''):             # no limit while it is off
+        with mock.patch.dict(os.environ, PFUMA_SALE_PERMISSION_DAYS='0'):            # 0 switches the limit off
             self.act(case, 'conditional_clearance', notes='x', until=day(400))
-        with mock.patch.dict(os.environ, PFUMA_SALE_PERMISSION_DAYS='7'):            # today is day one
-            self.assertIn("can't be later", self.act(case, 'conditional_clearance', 400, notes='x', until=day(7))['error'])
-            self.act(case, 'conditional_clearance', notes='x', until=day(6))
+        for days in ('7', '', 'seven'):      # seven is also the rule when nothing usable is set; today is day one
+            with mock.patch.dict(os.environ, PFUMA_SALE_PERMISSION_DAYS=days):
+                self.assertIn("can't be later", self.act(case, 'conditional_clearance', 400, notes='x', until=day(7))['error'])
+                self.act(case, 'conditional_clearance', notes='x', until=day(6))
             row = next(x for x in self.call(self.vet, 'GET', '/compliance/cases') if x['id'] == case) if len(self.call(self.vet, 'GET', '/compliance/cases')) < 300 else None
             if row: self.assertEqual(row['permission_latest'], day(6))
 
