@@ -183,7 +183,7 @@ def close_report(c, r, status, user, note, create_notification):
         create_notification(c, r['farmer_id'], 'stock_theft', '✅ Your animal was recovered',
                             f"{user['full_name']} marked it recovered.{' ' + note if note else ''}",
                             animal_id=r['animal_id'])
-    elif r['handled_by'] and officers.reachable(c, [r['handled_by']]):
+    elif r['handled_by'] and officers.reachable(c, [r['handled_by']], 'Police'):
         create_notification(c, r['handled_by'], 'stock_theft', f'Theft report {status}',
                             f"The farmer marked their theft report {status}.", animal_id=r['animal_id'])
 

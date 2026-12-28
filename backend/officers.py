@@ -56,21 +56,28 @@ def oversees():
     return bool(p) and p['level'] in ('province', 'national')
 
 
-def reachable(c, ids):
-    """These officers without the ones shut out by a suspended account or a faulty posting.
-    Officers with no posting at all still use the older pages, so they stay."""
+def reachable(c, ids, role=None):
+    """The accounts in `ids` that may still get an officer's notice: active, verified, still in that
+    role, and not shut out by a faulty posting. Someone who never held a post still uses the older
+    pages, so they stay. A former officer, whose posts have all ended, doesn't."""
     import dvs
     import zrp
     out = []
     for i in ids:
         c.execute("SELECT * FROM users WHERE id=%s", (i,))
         u = c.fetchone()
-        if not u or u['account_status'] == 'suspended':
+        if (not u or u['account_status'] == 'suspended' or u['verification_status'] != 'verified'
+                or u['role'] not in ((role,) if role else ('Police', 'Veterinarian'))):
             continue
+        module, table = (zrp, 'zrp_postings') if u['role'] == 'Police' else (dvs, 'dvs_postings')
         try:
-            (zrp if u['role'] == 'Police' else dvs).posting_of(c, u)
+            now = module.posting_of(c, u)
         except dvs.Stop:
             continue
+        if not now:
+            c.execute(f"SELECT 1 FROM {table} WHERE user_id=%s LIMIT 1", (i,))
+            if c.fetchone():
+                continue
         out.append(i)
     return out
 

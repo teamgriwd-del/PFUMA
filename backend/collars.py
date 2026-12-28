@@ -636,7 +636,7 @@ def notify_shared_vets(c, create_notification, owner_id, title, message, animal_
                     AND COALESCE(v.jurisdiction_province, v.province) = f.province
                     AND (v.avatar_seed <=> %s) = (f.avatar_seed <=> %s)      -- demo vets hear about demo farms only
                   ORDER BY (v.officer_tier = 'national'), v.id""", (owner_id, officers.DEMO_MARKER, officers.DEMO_MARKER))
-    for v in officers.reachable(c, [r['id'] for r in c.fetchall()])[:25]:
+    for v in officers.reachable(c, [r['id'] for r in c.fetchall()], 'Veterinarian')[:25]:
         create_notification(c, v, 'collar_shared_alert', title[:150], message[:300], animal_id=animal_id)
 
 

@@ -322,6 +322,78 @@ class TradeLock(unittest.TestCase):
         self.assertEqual(self.case(case)['conditional_listing_id'], i)
         l3, b3 = self.on_sale(a); self.accept(l3, b3, 409)
 
+    # ── who hears about it ──
+    def told(self, who, title, go):
+        """New notices with this title for `who`: (rows saved, rows in their inbox)."""
+        last = self.q("SELECT COALESCE(MAX(id),0) i FROM notifications")[0]['i']
+        go()
+        saved = self.q("SELECT id FROM notifications WHERE id>%s AND user_id=%s AND title=%s", last, who['id'], title)
+        r = pfuma.app.test_client().get('/notifications', headers={'Authorization': f'Bearer {pfuma.issue_token(who)}'})
+        inbox = r.get_json() if r.status_code == 200 else []
+        inbox = inbox if isinstance(inbox, list) else inbox['notifications']
+        return len(saved), len([n for n in inbox if n['id'] > last and n['title'] == title])
+
+    def changed(self, who, table):
+        """Each way an officer stops being one, applied and then put back."""
+        yesterday = herd.today() - datetime.timedelta(1)
+        for name, sql, args in (
+                ('waiting for verification', "UPDATE users SET verification_status='pending' WHERE id=%s", ()),
+                ('now a farmer', "UPDATE users SET role='Farmer' WHERE id=%s", ()),
+                ('suspended', "UPDATE users SET account_status='suspended' WHERE id=%s", ()),
+                ('posting ended', f"UPDATE {table} SET ends_on=%s WHERE user_id=%s", (yesterday,)),
+                ('posting revoked', f"UPDATE {table} SET revoked_at=%s WHERE user_id=%s", (yesterday,)),
+                ('office missing', f"UPDATE {table} SET unit_id=99999999 WHERE user_id=%s", ())):
+            user, posts = self.q("SELECT * FROM users WHERE id=%s", who['id'])[0], self.q(f"SELECT * FROM {table} WHERE user_id=%s", who['id'])
+            self.assertTrue(posts)
+            self.c.execute(sql, (*args, who['id']))
+            try:
+                yield name
+            finally:
+                self.c.execute("UPDATE users SET verification_status=%s, role=%s, account_status=%s WHERE id=%s",
+                               (user['verification_status'], user['role'], user['account_status'], who['id']))
+                for p in posts:
+                    self.c.execute(f"UPDATE {table} SET ends_on=%s, revoked_at=%s, unit_id=%s WHERE id=%s", (p['ends_on'], p['revoked_at'], p['unit_id'], p['id']))
+
+    def test_only_a_vet_who_can_certify_is_asked_to(self):
+        a, case = self.animal(); self.lock(case)
+        ask = lambda who=self.vet: self.told(who, 'Vaccination to certify', lambda: self.shot(a))
+        self.assertEqual(ask(), (1, 1))
+        for name in self.changed(self.vet, 'dvs_postings'):
+            self.assertEqual(ask(), (0, 0), name)
+            self.assertEqual((self.case(case)['trade_locked'], bool(self.case(case)['vaccinated_event_id'])), (1, True), name)      # the farmer's record is kept
+        # transferred to the next district: a working vet, but not this farmer's
+        post = self.q("SELECT id, unit_id FROM dvs_postings WHERE user_id=%s", self.vet['id'])[0]
+        zaka = self.q("SELECT id FROM dvs_units WHERE kind='district' AND name='Zaka' AND is_demo")[0]['id']
+        self.c.execute("UPDATE dvs_postings SET unit_id=%s WHERE id=%s", (zaka, post['id']))
+        try: self.assertEqual(ask(), (0, 0)); self.certify(case, 403)
+        finally: self.c.execute("UPDATE dvs_postings SET unit_id=%s WHERE id=%s", (post['unit_id'], post['id']))
+        self.assertEqual(ask(), (1, 1))
+        # a private vet, never posted, hears about farmers in their own province only
+        private = self.plain_vet
+        self.assertFalse(self.q("SELECT 1 FROM dvs_postings WHERE user_id=%s", private['id']))
+        self.c.execute("UPDATE compliance_cases SET vet_id=%s WHERE id=%s", (private['id'], case))
+        province = lambda p: self.c.execute("UPDATE users SET province=%s WHERE id=%s", (p, private['id']))
+        try:
+            province(self.me['province']); self.assertEqual(ask(private), (1, 1))
+            province('Midlands'); self.assertEqual(ask(private), (0, 0))
+        finally:
+            province(private['province'])
+
+    def test_only_a_serving_officer_hears_that_a_theft_report_closed(self):
+        a, _ = self.animal(); police = self.q("SELECT * FROM users WHERE phone='0782310801'")[0]
+        never = self.q("SELECT * FROM users u WHERE role='Police' AND verification_status='verified' AND avatar_seed=%s AND NOT EXISTS (SELECT 1 FROM zrp_postings p WHERE p.user_id=u.id) LIMIT 1", self.me['avatar_seed'])[0]
+        def closing(who, status='withdrawn', animal=a):
+            i = self.call(self.me, 'POST', f'/animals/{animal}/report-stolen', {}, 201)['id']
+            self.call(who, 'PATCH', f'/theft-reports/{i}', {'police_case_no': 'T-1'})
+            return lambda: (self.call(self.me, 'PATCH', f'/theft-reports/{i}', {'status': status}),
+                            self.assertEqual(self.q("SELECT status FROM theft_reports WHERE id=%s", i)[0]['status'], status))
+        for who in (police, never):
+            for status in ('withdrawn', 'recovered'):
+                self.assertEqual(self.told(who, f'Theft report {status}', closing(who, status)), (1, 1))
+        ready = [closing(police, animal=self.animal()[0]) for _ in range(6)]      # all taken while still serving
+        for name, go in zip(self.changed(police, 'zrp_postings'), ready, strict=True):
+            self.assertEqual(self.told(police, 'Theft report withdrawn', go), (0, 0), name)
+
     def test_a_vet_whose_posting_ended_has_no_powers(self):
         a, case = self.animal(); self.lock(case); self.shot(a)
         self.c.execute("UPDATE dvs_postings SET ends_on=%s WHERE user_id=%s", (herd.today() - datetime.timedelta(1), self.vet['id']))

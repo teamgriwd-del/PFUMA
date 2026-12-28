@@ -2271,7 +2271,18 @@ def _close_cases(c, events, event_type, user):
     Returns (vaccines closed, vaccines waiting for a vet), one entry per case."""
     if not events:
         return [], []
-    resolved, waiting, may, to_tell = [], [], {}, {}
+    resolved, waiting, may, to_tell, certifies = [], [], {}, {}, {}
+
+    def can_certify(vet_id, owner_id):
+        """The vet who placed the block may since have moved, or stopped being a vet."""
+        if (vet_id, owner_id) not in certifies:
+            ok = officers.reachable(c, [vet_id], 'Veterinarian')
+            if ok:
+                c.execute("SELECT * FROM users WHERE id=%s", (vet_id,))
+                ok = _vet_scope(c, c.fetchone(), owner_id)[1]
+            certifies[vet_id, owner_id] = bool(ok)
+        return certifies[vet_id, owner_id]
+
     c.execute("""SELECT id, animal_id, owner_id, vet_id, vaccine_name, trade_locked FROM compliance_cases
                   WHERE animal_id IN %s AND stage NOT IN ('resolved','waived') FOR UPDATE""", (list(events),))
     cases = [k for k in c.fetchall() if protocols.is_dose(event_type, k['vaccine_name'])]
@@ -2292,7 +2303,7 @@ def _close_cases(c, events, event_type, user):
                 _log_action(c, case['id'], 'vaccinated', user['id'], user['role'],
                             f"{event_type} logged. Still locked until a vet certifies it.")
                 waiting.append(case['vaccine_name'])
-                if case['vet_id'] and case['vet_id'] != user['id']:
+                if case['vet_id'] and case['vet_id'] != user['id'] and can_certify(case['vet_id'], case['owner_id']):
                     to_tell[case['vet_id']] = to_tell.get(case['vet_id'], 0) + 1
                 continue
         c.execute("""UPDATE compliance_cases
@@ -2307,8 +2318,7 @@ def _close_cases(c, events, event_type, user):
                         'Trade lockout lifted: a vet recorded the vaccination.')
             _relist_after_unlock(c, case['animal_id'])
         resolved.append(case['vaccine_name'])
-    for vet_id in officers.reachable(c, to_tell):
-        n = to_tell[vet_id]
+    for vet_id, n in to_tell.items():
         create_notification(c, vet_id, 'compliance', 'Vaccination to certify',
                             f"{n} locked animal{'' if n == 1 else 's'} recorded as vaccinated. Check and certify in Follow-Ups.")
     return resolved, waiting
