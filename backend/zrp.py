@@ -25,7 +25,7 @@ import unicodedata
 from flask import g, jsonify, request
 
 import districts
-from dvs import (DEMO_MARKER, NOT_LINKED, ZW, Stop, broken_line, clean, day, key, marks, month_of, month_span, months_back, phone_time, text, today,
+from dvs import (DEMO_MARKER, NOT_LINKED, ZW, Stop, broken_line, clean, current_posting, day, key, marks, month_of, month_span, months_back, phone_time, text, today,
                  utcnow, whole)
 from herd import norm_tag
 
@@ -199,9 +199,14 @@ def ids_of(rows):
 
 
 def users_at(c, unit_id, lead_only=False):
-    c.execute(f"""SELECT p.user_id FROM zrp_postings p JOIN users u ON u.id=p.user_id AND p.is_demo=(u.avatar_seed<=>%s) WHERE p.unit_id=%s AND p.revoked_at IS NULL
-                    AND p.starts_on<=%s AND (p.ends_on IS NULL OR p.ends_on>=%s){' AND p.in_charge' if lead_only else ''}""", (DEMO_MARKER, unit_id, today(), today()))
-    return {r['user_id'] for r in c.fetchall()}
+    """User ids whose current posting is at this office, by the same test that opens their workspace."""
+    c.execute("SELECT DISTINCT user_id FROM zrp_postings WHERE unit_id=%s AND revoked_at IS NULL", (unit_id,))
+    out = set()
+    for r in c.fetchall():
+        me = current_posting(c, r['user_id'], posting_of)
+        if me and me['unit_id'] == unit_id and (me['level'] == 'lead' or not lead_only):
+            out.add(r['user_id'])
+    return out
 
 
 def own_farmers(me):
@@ -669,8 +674,8 @@ def register(app, get_db, require_auth, require_role, create_notification):
             updates = [dict(u, message=None) for u in updates]
         out['updates'] = [dict(u, seen=bool(u['seen'])) for u in updates]
         if k['station_id'] == me['unit_id'] and me['level'] == 'lead':
-            c.execute("""SELECT u.id, u.full_name AS name FROM zrp_postings p JOIN users u ON u.id=p.user_id WHERE p.unit_id=%s AND p.revoked_at IS NULL
-                           AND p.starts_on<=%s AND (p.ends_on IS NULL OR p.ends_on>=%s) ORDER BY u.full_name""", (me['unit_id'], today(), today()))
+            here = users_at(c, me['unit_id'])      # never empty: the officer asking is one of them
+            c.execute(f"SELECT id, full_name AS name FROM users WHERE id IN ({marks(here)}) ORDER BY full_name", (*here,))
             out['staff'] = c.fetchall()
         return out
 
@@ -1467,10 +1472,11 @@ def register(app, get_db, require_auth, require_role, create_notification):
         if me['level'] == 'province':
             below |= {s['district_id'] for s in stations(c, me)}
         ids = sorted(below | set(chain))
-        c.execute(f"""SELECT p.id, p.post, p.line, p.starts_on, u.full_name AS name, n.kind, n.name AS unit FROM zrp_postings p JOIN users u ON u.id=p.user_id JOIN zrp_units n ON n.id=p.unit_id
+        c.execute(f"""SELECT p.id, p.user_id, p.post, p.line, p.starts_on, u.full_name AS name, n.kind, n.name AS unit FROM zrp_postings p JOIN users u ON u.id=p.user_id JOIN zrp_units n ON n.id=p.unit_id
                        WHERE p.unit_id IN ({marks(ids)}) AND p.revoked_at IS NULL AND p.starts_on<=%s AND (p.ends_on IS NULL OR p.ends_on>=%s)
                        ORDER BY FIELD(n.kind,'national','province','district','station'), n.name, p.in_charge DESC, p.post""", (*ids, today(), today()))
-        rows = c.fetchall()
+        # one row per officer: the post they work from now, and nobody whose posting is faulty
+        rows = [r for r in c.fetchall() if (current_posting(c, r.pop('user_id'), posting_of) or {}).get('id') == r['id']]
         for r in rows:
             r['place'] = unit_label(r['kind'], r.pop('unit'))
         return {'posts': rows}

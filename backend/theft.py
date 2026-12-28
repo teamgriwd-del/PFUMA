@@ -183,7 +183,7 @@ def close_report(c, r, status, user, note, create_notification):
         create_notification(c, r['farmer_id'], 'stock_theft', '✅ Your animal was recovered',
                             f"{user['full_name']} marked it recovered.{' ' + note if note else ''}",
                             animal_id=r['animal_id'])
-    elif r['handled_by']:
+    elif r['handled_by'] and officers.reachable(c, [r['handled_by']]):
         create_notification(c, r['handled_by'], 'stock_theft', f'Theft report {status}',
                             f"The farmer marked their theft report {status}.", animal_id=r['animal_id'])
 
@@ -196,8 +196,8 @@ def register(app, get_db, require_auth, require_role, create_notification):
         c.execute("""SELECT id FROM users WHERE role='Police' AND verification_status='verified'
                        AND (officer_tier='national' OR COALESCE(jurisdiction_province, province)=%s) AND (avatar_seed <=> %s) = %s""",
                   (province, officers.DEMO_MARKER, officers.is_demo(g.current_user)))
-        for p in c.fetchall():
-            create_notification(c, p['id'], 'stock_theft', title[:150], message[:300], animal_id=animal_id)
+        for p in officers.reachable(c, [r['id'] for r in c.fetchall()]):
+            create_notification(c, p, 'stock_theft', title[:150], message[:300], animal_id=animal_id)
 
     @app.route('/animals/<int:animal_id>/report-stolen', methods=['POST'])
     @require_auth

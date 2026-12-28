@@ -2307,7 +2307,8 @@ def _close_cases(c, events, event_type, user):
                         'Trade lockout lifted: a vet recorded the vaccination.')
             _relist_after_unlock(c, case['animal_id'])
         resolved.append(case['vaccine_name'])
-    for vet_id, n in to_tell.items():
+    for vet_id in officers.reachable(c, to_tell):
+        n = to_tell[vet_id]
         create_notification(c, vet_id, 'compliance', 'Vaccination to certify',
                             f"{n} locked animal{'' if n == 1 else 's'} recorded as vaccinated. Check and certify in Follow-Ups.")
     return resolved, waiting
@@ -5138,11 +5139,11 @@ def report_outbreak():
         SELECT id FROM users
         WHERE role IN ('Veterinarian','Police') AND officer_tier='national' AND account_status='active' AND (avatar_seed <=> %s) = %s
     """, (officers.DEMO_MARKER, officers.is_demo(g.current_user)))
-    reviewers = c.fetchall()
+    reviewers = officers.reachable(c, [r['id'] for r in c.fetchall()])
     review_title = f"Verify outbreak report: {d['disease_name']}"
     review_message = f"{g.current_user['full_name']} reported {d['disease_name']} in {province}. Review and verify before it broadcasts to farmers."
     for r in reviewers:
-        create_notification(c, r['id'], 'outbreak_pending_review', review_title, review_message, related_user_id=g.current_user['id'])
+        create_notification(c, r, 'outbreak_pending_review', review_title, review_message, related_user_id=g.current_user['id'])
 
     db.commit()
     db.close()

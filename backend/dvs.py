@@ -461,18 +461,34 @@ def history(c, entity, entity_id):
     return c.fetchall()
 
 
+def current_posting(c, user_id, find):
+    """The posting this account would open its workspace with, or None when it couldn't.
+    `find` is the DVS or ZRP posting_of, so a notice and the workspace can't disagree."""
+    c.execute("SELECT * FROM users WHERE id=%s", (user_id,))
+    u = c.fetchone()
+    if not u or u['account_status'] == 'suspended':
+        return None
+    try:
+        return find(c, u)
+    except Stop:      # a faulty posting costs that officer the notice, never the sender's action
+        return None
+
+
 def staff_at(c, unit_ids, tank_id=None):
-    """User ids currently posted to these units (and the field officers covering a tank)."""
-    t, out = today(), set()
-    same = "JOIN users u ON u.id=p.user_id AND p.is_demo=(u.avatar_seed<=>%s)"      # a demo account in a real post hears nothing
-    live = "p.revoked_at IS NULL AND p.starts_on<=%s AND (p.ends_on IS NULL OR p.ends_on>=%s)"
-    if unit_ids:
-        c.execute(f"SELECT p.user_id FROM dvs_postings p {same} WHERE p.unit_id IN ({marks(unit_ids)}) AND {live}", (DEMO_MARKER, *unit_ids, t, t))
-        out |= {r['user_id'] for r in c.fetchall()}
+    """User ids whose current posting is at these offices (and the field officers covering a tank)."""
+    ids, out = set(unit_ids), set()
+    if ids:
+        c.execute(f"SELECT DISTINCT user_id FROM dvs_postings WHERE unit_id IN ({marks(ids)}) AND revoked_at IS NULL", (*ids,))
+        for r in c.fetchall():
+            me = current_posting(c, r['user_id'], posting_of)
+            if me and me['unit_id'] in ids:
+                out.add(r['user_id'])
     if tank_id:
-        c.execute(f"""SELECT p.user_id FROM dvs_postings p JOIN dvs_coverage v ON v.posting_id=p.id {same}
-                       WHERE v.tank_id=%s AND {live}""", (DEMO_MARKER, tank_id, t, t))
-        out |= {r['user_id'] for r in c.fetchall()}
+        c.execute("SELECT DISTINCT p.user_id FROM dvs_postings p JOIN dvs_coverage v ON v.posting_id=p.id WHERE v.tank_id=%s AND p.revoked_at IS NULL", (tank_id,))
+        for r in c.fetchall():
+            me = current_posting(c, r['user_id'], posting_of)
+            if me and me['level'] == 'field' and tanks_in_scope(c, me, tank_id=tank_id):
+                out.add(r['user_id'])
     return out
 
 
@@ -1856,7 +1872,7 @@ def register(app, get_db, require_auth, require_role, create_notification):
             raise Stop('This was already answered', 409)
         msg = text(body().get('reply'), 'An answer', 600)
         c.execute("UPDATE dvs_queries SET reply=%s, replier=%s, replied_at=%s WHERE id=%s", (msg, me['label'], utcnow(), qid))
-        tell(c, me, {q['asked_by']} - {None}, 'dvs_query', f"Answer: {q['subject']}", msg)
+        tell(c, me, staff_at(c, [q['from_unit_id']]), 'dvs_query', f"Answer: {q['subject']}", msg)
         return {'ok': True}
 
     # ── state of animal health report ──

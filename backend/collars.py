@@ -635,9 +635,9 @@ def notify_shared_vets(c, create_notification, owner_id, title, message, animal_
                   WHERE v.role='Veterinarian' AND v.verification_status='verified'
                     AND COALESCE(v.jurisdiction_province, v.province) = f.province
                     AND (v.avatar_seed <=> %s) = (f.avatar_seed <=> %s)      -- demo vets hear about demo farms only
-                  ORDER BY (v.officer_tier = 'national'), v.id LIMIT 25""", (owner_id, officers.DEMO_MARKER, officers.DEMO_MARKER))
-    for v in c.fetchall():
-        create_notification(c, v['id'], 'collar_shared_alert', title[:150], message[:300], animal_id=animal_id)
+                  ORDER BY (v.officer_tier = 'national'), v.id""", (owner_id, officers.DEMO_MARKER, officers.DEMO_MARKER))
+    for v in officers.reachable(c, [r['id'] for r in c.fetchall()])[:25]:
+        create_notification(c, v, 'collar_shared_alert', title[:150], message[:300], animal_id=animal_id)
 
 
 def record_activity(c, collar, frames):

@@ -16,7 +16,9 @@ READY = os.environ.get('PFUMA_DB_NAME', '').endswith('_test')
 if READY:
     import app as pfuma
     import dvs
+    import officers
     import seed_zrp_demo as demo
+    import zrp
 
 PHONES = {'team': '0782300801', 'lead': '0782310801', 'district': '0782310802', 'province': '0782310803', 'national': '0782319901', 'marula': '0782310811',
           'baobab_lead': '0782310813', 'sisal': '0782310814', 'plain': '0782300101', 'farmer': '0782220901', 'other_farmer': '0782220902', 'vet': '0782210802'}
@@ -294,6 +296,56 @@ class Zrp(unittest.TestCase):
             self.c.execute("UPDATE zrp_units SET parent_id=%s WHERE id=%s", (s['parent_id'], s['id']))
             self.c.execute("UPDATE zrp_postings SET unit_id=%s WHERE user_id=%s", (s['id'], self.u['lead']['id']))
             self.c.execute("UPDATE users SET avatar_seed=%s WHERE id=%s", (dvs.DEMO_MARKER, self.u['lead']['id']))
+
+    def test_an_officer_who_is_shut_out_gets_no_notices(self):
+        x, lead = self.u['plain'], self.u['lead']; home = self.one("SELECT u.id, u.parent_id FROM zrp_units u JOIN zrp_postings p ON p.unit_id=u.id WHERE p.user_id=%s", lead['id'])
+        other = self.one("SELECT id FROM zrp_units WHERE name='Baobab' AND is_demo")['id']
+        old = self.all("SELECT * FROM zrp_postings WHERE user_id=%s", x['id'])
+        def user(**v): self.c.execute(f"UPDATE users SET {', '.join(f'{f}=%s' for f in v)} WHERE id=%s", (*v.values(), x['id']))
+        def clear(): self.c.execute("DELETE FROM zrp_postings WHERE user_id=%s", (x['id'],))
+        def add(v): self.c.execute(f"INSERT INTO zrp_postings ({', '.join(v)}) VALUES ({dvs.marks(v)})", (*v.values(),))
+        def post(unit=home['id'], demo=True, start=1, lead=True):
+            add({'user_id': x['id'], 'unit_id': unit, 'post': 'Test', 'line': 'command', 'in_charge': lead, 'starts_on': dvs.today() - datetime.timedelta(days=start), 'is_demo': demo})
+        top = lambda: self.one("SELECT COALESCE(MAX(id),0) i FROM notifications")['i']
+        def told(who='marula'):      # a new report at Marula: rows for (the officer under test, the Officer in Charge)
+            t = top(); self.report('', who)
+            return [self.one("SELECT COUNT(*) n FROM notifications WHERE id>%s AND user_id=%s AND title='New livestock report'", t, i)['n'] for i in (x['id'], lead['id'])]
+        def named(): return x['id'] in {s['id'] for s in self.case()['staff']}, x['full_name'] in {p['name'] for p in self.call('lead', 'GET', '/zrp/posts')['posts']}
+        fine = {'avatar_seed': dvs.DEMO_MARKER, 'verification_status': 'verified', 'account_status': 'active', 'role': 'Police'}
+        first = top()
+        try:
+            clear(); user(**fine); post(); self.assertEqual((told(), named()), ([1, 1], (True, True)))
+            for wrong in ({'avatar_seed': None}, {'verification_status': 'pending'}, {'account_status': 'suspended'}, {'role': 'Farmer'}):
+                user(**wrong); self.assertEqual((told(), named()), ([0, 1], (False, False)), wrong); user(**fine)
+            self.assertEqual(officers.reachable(self.c, [x['id'], lead['id']]), [x['id'], lead['id']])
+            clear(); post(demo=False); self.assertEqual((told(), named()), ([0, 1], (False, False)))      # a real posting in a demo station
+            self.assertEqual(officers.reachable(self.c, [x['id'], lead['id']]), [lead['id']])
+            user(avatar_seed=None); self.assertEqual((told(), named()), ([0, 1], (False, False)))         # and with a real account
+            user(**fine); clear(); post(start=30); post(other); self.assertEqual((told(), named()), ([0, 1], (False, False)))      # has since moved
+            clear(); post(start=30); post(lead=False); self.assertEqual((told(), named()), ([0, 1], (True, True)))                  # no longer in charge
+            # the older pages: an outbreak to verify, and a farmer's theft report
+            user(officer_tier='national')
+            beast = self.one("""SELECT a.id FROM animals a WHERE a.owner_id=%s AND NOT EXISTS (SELECT 1 FROM theft_reports r WHERE r.animal_id=a.id)
+                                 AND NOT EXISTS (SELECT 1 FROM zrp_case_animals z WHERE z.animal_id=a.id) LIMIT 1""", self.u['other_farmer']['id'])['id']
+            def older():
+                t = top()
+                self.call('vet', 'POST', '/outbreaks', {'disease_name': 'Test', 'province': 'Masvingo'})
+                self.call('other_farmer', 'POST', f'/animals/{beast}/report-stolen', {}, 201)
+                n = {r['type'] for r in self.all("SELECT type FROM notifications WHERE id>%s AND user_id=%s", t, x['id'])}
+                self.c.execute("DELETE FROM theft_reports WHERE animal_id=%s", (beast,)); self.c.execute("DELETE FROM outbreaks WHERE disease_name='Test'")
+                return n
+            clear(); post(); self.assertEqual(older(), {'outbreak_pending_review', 'stock_theft'})
+            clear(); post(demo=False); self.assertEqual(older(), set())
+            clear(); post()
+            for parent in (None, 99999999):      # a station that has lost its district
+                self.c.execute("UPDATE zrp_units SET parent_id=%s WHERE id=%s", (parent, home['id']))
+                self.assertEqual(zrp.users_at(self.c, home['id']), set()); t = top()
+                self.call('team', 'POST', '/zrp/queries', {'unit_id': home['id'], 'subject': 'x', 'message': 'y'}, 403)
+                self.assertEqual(top(), t)
+        finally:
+            self.c.execute("UPDATE zrp_units SET parent_id=%s WHERE id=%s", (home['parent_id'], home['id']))
+            clear(); user(officer_tier=x['officer_tier'], **{f: x[f] for f in fine}); [add(r) for r in old]
+            self.c.execute("DELETE FROM notifications WHERE id>%s", (first,))
 
     def test_a_shared_surname_is_not_enough_to_pick_an_account(self):
         f = self.u['farmer']; last = f['full_name'].split()[-1]

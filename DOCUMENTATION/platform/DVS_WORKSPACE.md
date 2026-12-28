@@ -21,7 +21,7 @@ Officers of the Department of Veterinary Services see a dashboard for their leve
 
 A row in `dvs_postings` links a verified vet to a unit (centre, district, province or head office) with start and end dates. The area, post, signing rank
 and station always come from that row, never from what the person types. There is no admin screen for postings yet; the demo script creates them.
-The account, the posting and its offices must all be demo or all be real. If not, or if an office is missing, the officer gets a message to have the posting finished.
+The account, the posting and its offices must all be demo or all be real. If not, or if an office is missing, the officer gets a message to have the posting finished. Office notifications use the same check (`staff_at`), so an officer who is shut out gets none.
 Real vets, posted or not, never see demo farmers on any page.
 
 Demo postings, rules and orders only reach demo accounts (`users.avatar_seed = 'pfuma-demo-2026'`). Real farmers are never blocked or messaged by them.

@@ -21,7 +21,9 @@ if READY:
     _c.execute("INSERT INTO market_rate_scan_log (success, details, triggered_by) VALUES (1,'test','test')")  # no web scan during tests
     _db.commit(); _db.close()
     import app as pfuma
+    import collars
     import dvs
+    import officers
 
 PHONES = {'field': '0782210801', 'district': '0782210802', 'province': '0782200801', 'national': '0782219901',
           'private': '0782200101', 'farmer': '0782100801', 'police': '0782300801'}
@@ -549,6 +551,61 @@ class Dvs(unittest.TestCase):
         self.real_offices()
         real = self.one("SELECT id FROM dvs_units WHERE kind='district' AND name='Chiredzi' AND NOT is_demo")['id']
         self.c.execute("UPDATE dvs_postings SET unit_id=%s, is_demo=FALSE WHERE user_id=%s", (real, me)); bad()      # a demo vet in a real post
+
+    def test_an_officer_who_is_shut_out_gets_no_notices(self):
+        self.real_offices()
+        unit = lambda demo, kind='district': self.one(f"SELECT id FROM dvs_units WHERE kind='{kind}' AND name=%s AND is_demo=%s", 'Chiredzi' if kind == 'district' else 'Masvingo', demo)['id']
+        demo_d, real_d, vet, good = unit(True), unit(False), self.uid['private'], self.uid['district']
+        was = self.one("SELECT avatar_seed, verification_status, account_status, role, officer_tier FROM users WHERE id=%s", vet)
+        def user(**v): self.c.execute(f"UPDATE users SET {', '.join(f'{x}=%s' for x in v)} WHERE id=%s", (*v.values(), vet))
+        self.addCleanup(user, **was)
+        self.addCleanup(self.c.execute, "DELETE FROM dvs_postings WHERE user_id=%s", (vet,))
+        home = self.one("SELECT parent_id FROM dvs_units WHERE id=%s", demo_d)['parent_id']
+        self.addCleanup(self.c.execute, "UPDATE dvs_units SET parent_id=%s WHERE id=%s", (home, demo_d))
+        mark = self.one("SELECT COALESCE(MAX(id),0) i FROM notifications")['i']
+        self.addCleanup(self.c.execute, "DELETE FROM notifications WHERE id>%s", (mark,))
+        def post(u, demo, start=1, **v):
+            v = {'user_id': vet, 'unit_id': u, 'post': 'Vet', 'starts_on': ago(start), 'is_demo': demo, **v}
+            self.c.execute(f"INSERT INTO dvs_postings ({', '.join(v)}) VALUES ({dvs.marks(v)})", (*v.values(),))
+        def told(n=1):      # one question to the demo district: rows for (the vet under test, the district vet)
+            top = self.one("SELECT COALESCE(MAX(id),0) i FROM notifications")['i']
+            self.call('national', 'POST', '/dvs/queries', {'unit_id': demo_d, 'subject': 'x', 'message': 'y'}, 201)
+            return [self.one("SELECT COUNT(*) n FROM notifications WHERE id>%s AND user_id=%s AND type='dvs_query'", top, i)['n'] for i in (vet, good)]
+        demo, clear = dvs.DEMO_MARKER, lambda: self.c.execute("DELETE FROM dvs_postings WHERE user_id=%s", (vet,))
+        user(avatar_seed=demo, verification_status='verified', account_status='active'); post(demo_d, True)
+        self.assertEqual(told(), [1, 1])                                                       # posted correctly
+        for wrong in ({'avatar_seed': None}, {'verification_status': 'pending'}, {'account_status': 'suspended'}, {'role': 'Farmer'}):
+            user(**wrong); self.assertEqual(told(), [0, 1], wrong); user(**{x: was[x] for x in wrong} | {'avatar_seed': demo, 'verification_status': 'verified', 'account_status': 'active'})
+        clear(); post(demo_d, False); self.assertEqual(told(), [0, 1])                         # a real posting in a demo office
+        user(avatar_seed=None); self.assertEqual(told(), [0, 1])                               # and with a real account
+        user(avatar_seed=demo); clear(); post(demo_d, True, 30); post(unit(True, 'province'), True)
+        self.assertEqual(told(), [0, 1])                                                       # has since moved to the province
+        self.assertIn(vet, dvs.staff_at(self.c, [unit(True, 'province')]))
+        clear(); post(demo_d, True, -1); self.assertEqual(told(), [0, 1])                      # starts tomorrow
+        clear(); post(demo_d, True, 9, ends_on=ago(1)); self.assertEqual(told(), [0, 1])       # ended yesterday
+        # a demo vet in a real office, beside a real vet: only the real one is staff there
+        clear(); post(real_d, True); self.assertEqual(dvs.staff_at(self.c, [real_d]), set())
+        clear(); post(real_d, False); self.assertEqual(dvs.staff_at(self.c, [real_d]), set())
+        user(avatar_seed=None); self.assertEqual(dvs.staff_at(self.c, [real_d]), {vet})
+        user(avatar_seed=demo); clear(); post(demo_d, True)
+        for parent in (None, 99999999, unit(False, 'province')):                               # the office has lost its province
+            self.c.execute("UPDATE dvs_units SET parent_id=%s WHERE id=%s", (parent, demo_d))
+            self.assertEqual(told(), [0, 0], parent)                                           # and the question is still saved
+        self.c.execute("UPDATE dvs_units SET parent_id=%s WHERE id=%s", (home, demo_d))
+        # a tank reaches its field officer, until they move on
+        tank, field = self.tank['Marula'], self.uid['field']
+        self.assertIn(field, dvs.staff_at(self.c, [], tank))
+        self.c.execute("INSERT INTO dvs_postings (user_id, unit_id, post, starts_on, is_demo) VALUES (%s,%s,'Vet',%s,TRUE)", (field, demo_d, ago(0)))
+        self.addCleanup(self.c.execute, "DELETE FROM dvs_postings WHERE id=%s", (self.c.lastrowid,))
+        self.assertNotIn(field, dvs.staff_at(self.c, [], tank))
+        # the older pages use the same test, and keep vets who have no posting
+        clear(); self.assertEqual(officers.reachable(self.c, [vet, good]), [vet, good])
+        heard = []; warn = lambda: (heard.clear(), collars.notify_shared_vets(self.c, lambda c, i, *a, **kw: heard.append(i), self.uid['farmer'], 'x', 'y'))
+        place = self.one("SELECT province, jurisdiction_province FROM users WHERE id=%s", vet); self.addCleanup(user, **place)
+        user(jurisdiction_province=self.one("SELECT province p FROM users WHERE id=%s", self.uid['farmer'])['p'], officer_tier='field')
+        warn(); self.assertIn(vet, heard)
+        post(real_d, True); self.assertEqual(officers.reachable(self.c, [vet, good]), [good])
+        warn(); self.assertNotIn(vet, heard); self.assertTrue(heard)
 
     def test_a_demo_rule_and_a_real_rule_with_one_code(self):
         put = lambda demo: self.c.execute("INSERT INTO dvs_rules (code, title, active, is_demo) VALUES ('test_both','x',TRUE,%s)", (demo,))

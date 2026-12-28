@@ -56,6 +56,25 @@ def oversees():
     return bool(p) and p['level'] in ('province', 'national')
 
 
+def reachable(c, ids):
+    """These officers without the ones shut out by a suspended account or a faulty posting.
+    Officers with no posting at all still use the older pages, so they stay."""
+    import dvs
+    import zrp
+    out = []
+    for i in ids:
+        c.execute("SELECT * FROM users WHERE id=%s", (i,))
+        u = c.fetchone()
+        if not u or u['account_status'] == 'suspended':
+            continue
+        try:
+            (zrp if u['role'] == 'Police' else dvs).posting_of(c, u)
+        except dvs.Stop:
+            continue
+        out.append(i)
+    return out
+
+
 def area(c, alias='u'):
     """SQL condition: the sellers and applicants in a posted officer's area."""
     p = posting(c) if g.current_user['role'] == 'Police' else None
