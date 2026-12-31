@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import random
+import re
 import sys
 import threading
 import unittest
@@ -152,6 +153,65 @@ class Zrp(unittest.TestCase):
             self.do(what, {}, 403, who='marula')
         self.c.execute("UPDATE zrp_postings SET ends_on=%s WHERE user_id=%s", (dvs.today() - datetime.timedelta(1), self.u['lead']['id']))
         self.call('lead', 'GET', '/zrp/overview', expect=403)
+
+    def test_a_former_officer_keeps_only_a_private_persons_pages(self):
+        plain = {'vet': pfuma.app.test_client(), 'lead': pfuma.app.test_client()}
+        closed = lambda r: isinstance(r.get_json(silent=True), dict) and r.get_json().get('error') in (officers.ENDED, officers.WAITING)
+        def every_route(who, words):
+            """Tries every page there is. Returns the ones still open to `who`."""
+            still = set()
+            for rule in pfuma.app.url_map.iter_rules():
+                path = re.sub(r'<[^>]*>', '999999', rule.rule)
+                for m in rule.methods - {'HEAD', 'OPTIONS'}:
+                    if rule.endpoint == 'static' or plain[who].open(path, method=m).status_code != 401:      # needs no login
+                        continue
+                    r = self.raw(who, m, path, None if m == 'GET' else {})
+                    if closed(r):
+                        self.assertEqual((r.status_code, r.get_json()['error']), (403, words), rule.rule)
+                    else:
+                        still.add(rule.rule)
+            return still
+        far = self.one("""SELECT s.id FROM sale_clearances s JOIN users u ON u.id=s.seller_id JOIN animals a ON a.id=s.animal_id AND a.owner_id=u.id
+                           WHERE s.status='pending' AND u.avatar_seed=%s AND u.district<>'Chiredzi' LIMIT 1""", dvs.DEMO_MARKER)['id']
+        permit = self.one("""SELECT mp.id FROM movement_permits mp JOIN users u ON u.id=mp.owner_id WHERE mp.status='pending' AND u.avatar_seed=%s
+                              AND u.province=%s AND mp.from_district<>'Chiredzi' LIMIT 1""", dvs.DEMO_MARKER, self.u['vet']['province'])['id']
+        listing = self.one("SELECT id FROM marketplace_listings ORDER BY id LIMIT 1")['id']
+        refuse = {'vet': lambda: self.raw('vet', 'PATCH', f'/movement-permits/{permit}/reject', {'reason': 'x'}).status_code, 'lead': lambda: self.clear('lead', far)}
+        chats = {'lead': self.u['farmer']['id'], 'vet': self.one("SELECT id FROM users WHERE phone='0782200101'")['id']}      # each may read these people's full record while serving
+        def contact(who):
+            i = self.raw(who, 'POST', '/conversations', {'other_user_id': chats[who]}).get_json()
+            return self.call(who, 'GET', f"/conversations/{i.get('id') or i['conversation_id']}/contact")
+        serving = {w: refuse[w]() for w in refuse}; self.assertEqual(serving, {'vet': 403, 'lead': 403})      # outside their area
+        yesterday, tomorrow = (dvs.today() + datetime.timedelta(d) for d in (-1, 1))
+        for who, table in (('lead', 'zrp_postings'), ('vet', 'dvs_postings')):
+            u = self.u[who]['id']; p = self.one(f"SELECT starts_on FROM {table} WHERE user_id=%s", u)
+            self.assertFalse(closed(self.raw(who, 'GET', '/users'))); self.assertIn('next_of_kin_name', contact(who))
+            try:
+                for i, (col, v) in enumerate((('revoked_at', yesterday), ('ends_on', yesterday), ('starts_on', tomorrow))):
+                    self.c.execute(f"UPDATE {table} SET {col}=%s WHERE user_id=%s", (v, u))
+                    self.assertEqual(refuse[who](), 403, col)
+                    for path in ('/clearances', '/movement-permits', '/compliance/cases', '/users', '/theft-reports', '/verifications', f'/listings/{listing}/bids'):
+                        self.assertTrue(closed(self.raw(who, 'GET', path)), path)
+                    for path in ('/auth/me', '/notifications', '/conversations', '/listings'):
+                        self.call(who, 'GET', path)
+                    self.assertTrue(closed(self.raw(who, 'GET', '/transfers')))
+                    self.assertNotIn('next_of_kin_name', contact(who))
+                    if not i:      # the full walk once per officer
+                        still = every_route(who, officers.ENDED)
+                        self.assertTrue(still and all(r.startswith(officers.PERSONAL) for r in still), still)
+                    self.c.execute(f"UPDATE {table} SET revoked_at=NULL, ends_on=NULL, starts_on=%s WHERE user_id=%s", (p['starts_on'], u))
+                self.c.execute("UPDATE users SET verification_status='pending' WHERE id=%s", (u,))
+                self.assertEqual(self.call(who, 'GET', '/clearances', expect=403)['error'], officers.WAITING)
+                self.c.execute("UPDATE users SET verification_status='verified' WHERE id=%s", (u,))
+            finally:
+                self.c.execute(f"UPDATE {table} SET revoked_at=NULL, ends_on=NULL, starts_on=%s WHERE user_id=%s", (p['starts_on'], u))
+                self.c.execute("UPDATE users SET verification_status='verified' WHERE id=%s", (u,))
+            self.call(who, 'GET', '/clearances')                                       # posted again
+        self.assertEqual(self.one("SELECT status FROM sale_clearances WHERE id=%s", far)['status'], 'pending')
+        self.assertEqual(self.one("SELECT status FROM movement_permits WHERE id=%s", permit)['status'], 'pending')
+        self.c.execute("DELETE FROM zrp_postings WHERE user_id=%s", (self.u['plain']['id'],))
+        for path in ('/clearances', '/theft-reports', '/verifications'):               # never posted: as before
+            self.call('plain', 'GET', path)
 
     def test_holding_station_sees_but_does_not_run_the_case(self):
         self.secured()
@@ -849,11 +909,11 @@ class Zrp(unittest.TestCase):
         self.call('district', 'GET', f"/zrp/compare?unit={self.one('SELECT id FROM zrp_units WHERE name=%s AND is_demo', 'Midlands')['id']}", expect=404)
 
     def test_a_signed_month_does_not_change(self):
-        month = self.call('lead', 'GET', '/zrp/month-end')['month']
+        month = self.call('lead', 'GET', '/zrp/month-end')['month']; i = self.story
+        self.c.execute("UPDATE zrp_cases SET received_at=%s WHERE id=%s", (f'{month}-10 08:00:00', i))      # open last month, whatever day the test runs
         self.call('lead', 'POST', '/zrp/month-end', {'month': month}, 201)
         was = self.call('lead', 'GET', f'/zrp/month-end?month={month}')['lists']
-        self.assertTrue(was['investigating'])
-        i = next(r['id'] for r in was['investigating'] if self.case(i=r['id'])['case']['stage'] != 'closed')
+        self.assertIn(i, [r['id'] for r in was['investigating']])
         self.c.execute("UPDATE zrp_case_animals SET returned=secured WHERE case_id=%s", (i,))
         self.do('stage', {'stage': 'closed', 'note': 'Found strayed'}, i=i)
         self.assertEqual(self.call('lead', 'GET', f'/zrp/month-end?month={month}')['lists'], was)

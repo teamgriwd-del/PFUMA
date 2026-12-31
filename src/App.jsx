@@ -3593,13 +3593,21 @@ function App() {
   const [dvs, setDvs] = useState(undefined);
   const [dvsTarget, setDvsTarget] = useState(null);
   const [postingProblem, setPostingProblem] = useState('');      // the officer's posting exists but isn't set up properly
-  useEffect(() => setPostingProblem(''), [currentUser?.token]);
+  const [officerShut, setOfficerShut] = useState(false);      // the server refuses this officer's pages, so don't draw them
+  useEffect(() => { setPostingProblem(''); setOfficerShut(false); }, [currentUser?.token]);
+  // 403: no current posting. 409: the posting isn't set up properly, which shuts the police pages but not a vet's ordinary ones.
+  const noPosting = async (r) => {
+    if (r.status !== 403 && r.status !== 409) return;
+    const { error } = await r.json();
+    setPostingProblem(error); setOfficerShut(r.status === 403 || currentUser?.role === 'Police');
+  };
+  const shownTab = officerShut && !['marketplace', 'vet', 'tips'].includes(activeTab) ? 'closed' : activeTab;
   useEffect(() => {
     setDvs(undefined); setDvsTarget(null);
     if (currentUser?.role !== 'Veterinarian') return undefined;
     let live = true;
     fetch(`${API}/dvs/me`, { headers: { Authorization: `Bearer ${currentUser.token}` } })
-      .then(async r => { if (r.ok) return r.json(); if (r.status === 409 && live) setPostingProblem((await r.json()).error); return null; }).catch(() => null)
+      .then(async r => { if (r.ok) return r.json(); if (live) await noPosting(r); return null; }).catch(() => null)
       .then(d => { if (live) setDvs(d?.posting ? d : null); });
     return () => { live = false; };
   }, [currentUser?.role, currentUser?.token]);
@@ -3612,7 +3620,7 @@ function App() {
     if (currentUser?.role !== 'Police') return undefined;
     let live = true;
     fetch(`${API}/zrp/me`, { headers: { Authorization: `Bearer ${currentUser.token}` } })
-      .then(async r => { if (r.ok) return r.json(); if (r.status === 409 && live) setPostingProblem((await r.json()).error); return null; }).catch(() => null)
+      .then(async r => { if (r.ok) return r.json(); if (live) await noPosting(r); return null; }).catch(() => null)
       .then(d => { if (live) setZrp(d?.posting ? d : null); });
     return () => { live = false; };
   }, [currentUser?.role, currentUser?.token]);
@@ -4231,7 +4239,17 @@ function App() {
         {/* Tab content */}
         <div className={`flex-1 ${activeTab === 'vet' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           {postingProblem && <p role="alert" className="m-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">{postingProblem}</p>}
-          {activeTab === 'dashboard' && (
+          {shownTab === 'closed' && (
+            <div className="m-4 rounded-xl border border-gray-200 bg-white p-6">
+              <h2 className="text-lg font-bold text-gray-800">Your officer pages are closed</h2>
+              <p className="mt-1 text-sm text-gray-600">You can still use your messages, notifications and the marketplace.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button onClick={() => setActiveTab('vet')} className="rounded-lg bg-pfuma-green px-4 py-2 text-sm font-bold text-white">Messages</button>
+                <button onClick={() => setActiveTab('marketplace')} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-bold text-gray-700">Marketplace</button>
+              </div>
+            </div>
+          )}
+          {shownTab === 'dashboard' && (
             <ErrorBoundary>
               {role === 'Farmer'       && <FarmerDashboard      animals={animals} auditLog={auditLog} inventory={inventory} notifications={notifications} nearbyFarmers={nearbyFarmers} currentUser={currentUser} setActiveTab={setActiveTab} onListAnimal={handleListAnimal} />}
               {role === 'Veterinarian' && dvs === undefined && <div className="p-8"><LoadingState /></div>}
@@ -4242,23 +4260,23 @@ function App() {
               {role === 'Police' && zrp === null && <PoliceDashboard       notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} />}
             </ErrorBoundary>
           )}
-          {activeTab === 'profile'     && <ErrorBoundary><AnimalProfile animals={animals} onAddAnimal={addAnimal} onAddAnimalPhotos={addAnimalPhotos} auditLog={auditLog} currentUser={currentUser} onListAnimal={handleListAnimal} onAnimalsChanged={() => loadUserData(currentUser)} /></ErrorBoundary>}
-          {activeTab === 'health' && role === 'Supplier' && <ErrorBoundary><SupplierStock currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
-          {activeTab === 'health' && role !== 'Supplier' && <ErrorBoundary><HealthManagement animals={animals} completedTasks={completedTasks} setCompletedTasks={setCompletedTasks} auditLog={auditLog} onAddAuditLog={addAuditLog} inventory={inventory} onRefreshInventory={refreshInventory} currentUser={currentUser} /></ErrorBoundary>}
-          {activeTab === 'disease'     && <ErrorBoundary><DiseaseDetection animals={animals} onAddAuditLog={addAuditLog} onCallVet={requestVetContact} /></ErrorBoundary>}
-          {activeTab === 'vet'         && <ErrorBoundary><VetCommunication animals={animals} currentUser={currentUser} intent={vetIntent} onIntentConsumed={() => setVetIntent(null)} /></ErrorBoundary>}
-          {activeTab === 'marketplace' && <ErrorBoundary><Marketplace currentUser={currentUser} animals={animals} onListAnimal={handleListAnimal} presetAnimalId={marketplaceAnimalId} onPresetConsumed={() => setMarketplaceAnimalId(null)} openForm={marketplaceOpenForm} onOpenFormConsumed={() => setMarketplaceOpenForm(false)} /></ErrorBoundary>}
-          {activeTab === 'feed'        && <ErrorBoundary><FeedAnalyzer currentUser={currentUser} animals={animals} onUpdateAnimal={(id, patch) => setAnimals(prev => prev.map(a => a.id === id ? { ...a, ...patch } : a))} /></ErrorBoundary>}
-          {activeTab === 'compliance' && <ErrorBoundary><ComplianceCenter currentUser={currentUser} /></ErrorBoundary>}
-          {activeTab === 'cooperative' && <ErrorBoundary><Cooperative currentUser={currentUser} /></ErrorBoundary>}
-          {activeTab === 'collars' && role === 'Farmer' && <ErrorBoundary><Collars currentUser={currentUser} animals={animals} /></ErrorBoundary>}
-          {activeTab === 'stolen' && role === 'Police' && <ErrorBoundary><StolenAnimals currentUser={currentUser} /></ErrorBoundary>}
-          {activeTab === 'sharedCollars' && role === 'Veterinarian' && <ErrorBoundary><SharedCollars currentUser={currentUser} /></ErrorBoundary>}
-          {zrp && activeTab === 'zrp:queue' && <ErrorBoundary><PoliceDashboard notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} /></ErrorBoundary>}
-          {zrp && activeTab !== 'zrp:queue' && (activeTab === 'dashboard' || activeTab.startsWith('zrp:')) && <ErrorBoundary><ZrpWorkspace currentUser={currentUser} zrp={zrp} view={activeTab.replace('zrp:', '')} target={zrpTarget} go={goZrp} setActiveTab={setActiveTab} /></ErrorBoundary>}
-          {dvs && (activeTab === 'dashboard' || activeTab.startsWith('dvs:')) && <ErrorBoundary><DvsWorkspace currentUser={currentUser} dvs={dvs} view={activeTab.replace('dvs:', '')} target={dvsTarget} go={goDvs} message={requestVetContact} /></ErrorBoundary>}
-          {activeTab === 'tips'        && <ErrorBoundary><TipsPage role={role} /></ErrorBoundary>}
-          {activeTab === 'tradingJournal' && <ErrorBoundary><TradingJournal currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
+          {shownTab === 'profile'     && <ErrorBoundary><AnimalProfile animals={animals} onAddAnimal={addAnimal} onAddAnimalPhotos={addAnimalPhotos} auditLog={auditLog} currentUser={currentUser} onListAnimal={handleListAnimal} onAnimalsChanged={() => loadUserData(currentUser)} /></ErrorBoundary>}
+          {shownTab === 'health' && role === 'Supplier' && <ErrorBoundary><SupplierStock currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
+          {shownTab === 'health' && role !== 'Supplier' && <ErrorBoundary><HealthManagement animals={animals} completedTasks={completedTasks} setCompletedTasks={setCompletedTasks} auditLog={auditLog} onAddAuditLog={addAuditLog} inventory={inventory} onRefreshInventory={refreshInventory} currentUser={currentUser} /></ErrorBoundary>}
+          {shownTab === 'disease'     && <ErrorBoundary><DiseaseDetection animals={animals} onAddAuditLog={addAuditLog} onCallVet={requestVetContact} /></ErrorBoundary>}
+          {shownTab === 'vet'         && <ErrorBoundary><VetCommunication animals={animals} currentUser={currentUser} intent={vetIntent} onIntentConsumed={() => setVetIntent(null)} /></ErrorBoundary>}
+          {shownTab === 'marketplace' && <ErrorBoundary><Marketplace currentUser={currentUser} animals={animals} onListAnimal={handleListAnimal} presetAnimalId={marketplaceAnimalId} onPresetConsumed={() => setMarketplaceAnimalId(null)} openForm={marketplaceOpenForm} onOpenFormConsumed={() => setMarketplaceOpenForm(false)} /></ErrorBoundary>}
+          {shownTab === 'feed'        && <ErrorBoundary><FeedAnalyzer currentUser={currentUser} animals={animals} onUpdateAnimal={(id, patch) => setAnimals(prev => prev.map(a => a.id === id ? { ...a, ...patch } : a))} /></ErrorBoundary>}
+          {shownTab === 'compliance' && <ErrorBoundary><ComplianceCenter currentUser={currentUser} /></ErrorBoundary>}
+          {shownTab === 'cooperative' && <ErrorBoundary><Cooperative currentUser={currentUser} /></ErrorBoundary>}
+          {shownTab === 'collars' && role === 'Farmer' && <ErrorBoundary><Collars currentUser={currentUser} animals={animals} /></ErrorBoundary>}
+          {shownTab === 'stolen' && role === 'Police' && <ErrorBoundary><StolenAnimals currentUser={currentUser} /></ErrorBoundary>}
+          {shownTab === 'sharedCollars' && role === 'Veterinarian' && <ErrorBoundary><SharedCollars currentUser={currentUser} /></ErrorBoundary>}
+          {zrp && shownTab === 'zrp:queue' && <ErrorBoundary><PoliceDashboard notifications={notifications} setActiveTab={setActiveTab} currentUser={currentUser} onMessageFarmer={requestVetContact} /></ErrorBoundary>}
+          {zrp && shownTab !== 'zrp:queue' && (shownTab === 'dashboard' || shownTab.startsWith('zrp:')) && <ErrorBoundary><ZrpWorkspace currentUser={currentUser} zrp={zrp} view={shownTab.replace('zrp:', '')} target={zrpTarget} go={goZrp} setActiveTab={setActiveTab} /></ErrorBoundary>}
+          {dvs && (shownTab === 'dashboard' || shownTab.startsWith('dvs:')) && <ErrorBoundary><DvsWorkspace currentUser={currentUser} dvs={dvs} view={shownTab.replace('dvs:', '')} target={dvsTarget} go={goDvs} message={requestVetContact} /></ErrorBoundary>}
+          {shownTab === 'tips'        && <ErrorBoundary><TipsPage role={role} /></ErrorBoundary>}
+          {shownTab === 'tradingJournal' && <ErrorBoundary><TradingJournal currentUser={currentUser} setActiveTab={setActiveTab} /></ErrorBoundary>}
         </div>
 
         {role !== 'Police' && <Jinda setActiveTab={setActiveTab} animals={animals} currentUser={currentUser} />}

@@ -887,11 +887,12 @@ def is_national_officer(user):
 def public_user_view(user, requester):
     """Redacts a user row to what `requester` is allowed to see about `user`."""
     is_self = requester and requester['id'] == user['id']
-    is_police = requester and requester['role'] == 'Police' and officers.meets(requester, user) and not officers.oversees()
+    is_police = requester and requester['role'] == 'Police' and officers.meets(requester, user) and not officers.oversees() and not officers.private_person()
     is_reviewing_vet = (
         requester and requester['role'] == 'Veterinarian'
         and requester['verification_status'] == 'verified'
         and user['role'] == 'Veterinarian'
+        and not officers.private_person()
     )
     full_access = is_self or is_police or is_reviewing_vet
 
@@ -2335,8 +2336,7 @@ def _vet_scope(c, user, owner_id):
     if posting:
         mine = posting['level'] != 'national' and _dvs.in_farm_area(c, posting, owner_id)
         return mine, mine and posting['level'] != 'field'
-    c.execute("SELECT 1 FROM dvs_postings WHERE user_id=%s LIMIT 1", (user['id'],))
-    if c.fetchone():   # a DVS officer whose posting has ended keeps no powers from it
+    if officers.without_post(c, user):   # a DVS officer whose posting has ended keeps no powers from it
         return False, False
     c.execute("SELECT province, avatar_seed FROM users WHERE id=%s", (owner_id,))
     owner = c.fetchone() or {}
